@@ -127,6 +127,13 @@ PureTranslate/
 
 ---
 
+## Acknowledgments
+
+- Co-developed with **Gemini** (Google Antigravity).
+- Powered by [Ollama](https://ollama.com/), [RapidOCR](https://github.com/RapidAI/RapidOCR), [HY-MT1.5](https://github.com/Tencent-Hunyuan/HY-MT), and [faster-whisper](https://github.com/SYSTRAN/faster-whisper).
+
+---
+
 ## License
 
 Released under the [MIT License](LICENSE).

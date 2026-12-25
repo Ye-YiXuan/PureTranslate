@@ -106,6 +106,13 @@ cd PureTranslate
 
 ---
 
+## 致谢
+
+- 与 **Gemini**（Google Antigravity）协作开发。
+- 基于 [Ollama](https://ollama.com/)、[RapidOCR](https://github.com/RapidAI/RapidOCR)、[HY-MT1.5](https://github.com/Tencent-Hunyuan/HY-MT) 与 [faster-whisper](https://github.com/SYSTRAN/faster-whisper) 构建。
+
+---
+
 ## 开源协议
 
 本项目基于 [MIT License](LICENSE) 开源。
