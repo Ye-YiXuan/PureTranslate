@@ -5,7 +5,7 @@
 **PureRef-inspired, 100% local & offline translator for Windows Desktop + Chrome/Edge.**
 Zero subscriptions. Zero API limits. Zero visual clutter.
 
-[![Version](https://img.shields.io/badge/version-v0.2.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate)
+[![Version](https://img.shields.io/badge/version-v0.3.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate)
 [![License](https://img.shields.io/badge/license-MIT-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge-38bdf8?style=flat-square)](#)
 
@@ -28,6 +28,7 @@ Most screen translators feel like bulky forms; most browser translators lock spe
 - **Immersive Chrome / Edge MV3 Extension**: Scroll-ahead (`2.2×` viewport lookahead) bilingual page translation, selection PureRef floating cards, and in-page screenshot capture — connects directly to local Ollama with built-in CORS handling (no env vars required).
 - **OpenAI-Compatible Backends & Custom Glossary**: Works seamlessly with **Ollama**, **LM Studio**, **llama.cpp**, or **vLLM** (`backend: "openai"` in `config.json`), supports custom terminology glossaries (using HY-MT1.5's native terminology intervention prompt) and style presets (`academic` / `casual`), plus one-click config reload from the tray.
 - **Built-In Speed Benchmark**: Measure OCR latency, TTFT, total latency, and `tok/s` right from the desktop tray (`⚡ Benchmark`), browser extension popup, or CLI (`benchmark.py`) — with one-click Markdown report copy.
+- **Bilingual UI (`i18n`)**: Automatically adapts desktop menus, cards, subtitles, and browser extension UI to **English or Simplified Chinese** based on system locale (with instant switcher in the tray menu).
 - **GPU-Friendly (`Pure CPU Mode` & `Free VRAM`)**: Toggle CPU-only inference (`num_gpu=0`) anytime while gaming or generating images, or unload Ollama VRAM in one click.
 
 ---
@@ -42,6 +43,21 @@ Most screen translators feel like bulky forms; most browser translators lock spe
 
 ### 3. Browser Extension — Scroll-Ahead Bilingual Translation (`Alt + B`)
 ![Browser Bilingual Demo](docs/assets/demo-web-bilingual.gif)
+
+---
+
+## Real-World Performance Benchmark
+
+Measured on **Intel Core i7-14700KF + NVIDIA RTX 5070 Ti (16 GB)** via `benchmark.py` (warm inference, 2-sentence English technical paragraph → Chinese):
+
+| Component / Model | Size | Device | TTFT | Total Time | Speed |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`translategemma:4b`** | 2.5 GB | RTX 5070 Ti (GPU) | **61 ms** | **0.20 s** | **199.4 tok/s** |
+| **`qwen3.5:4b`** (`think: false`) | 3.4 GB | RTX 5070 Ti (GPU) | **69 ms** | **0.23 s** | **178.7 tok/s** |
+| **`hy-mt1.5:1.8b`** (Default) | 1.1 GB | RTX 5070 Ti (GPU) | **50 ms** | **0.32 s** | **109.1 tok/s** |
+| **`hy-mt1.5:1.8b`** (Pure CPU Mode) | 1.1 GB | i7-14700KF (0 VRAM) | **91 ms** | **0.83 s** | **36.8 tok/s** |
+| **`RapidOCR` (`PP-OCRv6`)** | ~18 MB | CPU (8 threads) | — | **0.55–0.95 s** | Zero VRAM |
+| **`faster-whisper-base`** | ~145 MB | CPU (`int8`, 8 threads) | — | **0.71 s** *(4s audio)* | Zero VRAM |
 
 ---
 
@@ -65,9 +81,11 @@ Launch silently to the system tray:
 - Run a quick speed benchmark anytime via the tray menu (`⚡ 翻译速度测速`) or CLI: `.venv\Scripts\python.exe benchmark.py --cpu`.
 
 ### 2. Load the Browser Extension (Chrome / Edge / Brave)
+> **No Git needed**: Download `PureTranslate-extension-v0.3.0.zip` directly from the [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) page and unzip it, or use the `browser-extension/` directory from this repo.
+
 1. Open `chrome://extensions/` (or `edge://extensions/`).
 2. Enable **Developer mode** (top right).
-3. Click **Load unpacked** and select the `browser-extension/` directory.
+3. Click **Load unpacked** and select the unzipped extension folder (or `browser-extension/`).
 
 > Works standalone with local Ollama even when the desktop app is closed! When the desktop app is running, webpage screenshot capture (`Alt + S`) automatically accelerates via its local RapidOCR bridge (`127.0.0.1:17432`).
 

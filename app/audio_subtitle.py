@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from .config import AppConfig, BUILTIN_PRESETS, PROJECT_ROOT, TARGET_LANGUAGES
+from .i18n import tr
 from .popup_window import _menu_qss, clean_model_output, pangu_spacing, pick_editorial_font
 from .subtitle_tracker import _subtitle_qss
 from .translator import OllamaTranslator, StreamMetrics
@@ -322,11 +323,16 @@ class AudioSubtitleWindow(QWidget):
         if models:
             self._installed_models = list(models)
 
+    def _t(self, key: str, **kwargs) -> str:
+        return tr(key, self._config.ui_language, **kwargs)
+
     def apply_appearance(self) -> None:
         self.card.setStyleSheet(
             _subtitle_qss(self._config.subtitle_theme, self._font_family, self._config.subtitle_font_size)
         )
         self.setWindowOpacity(max(0.30, min(1.0, self._config.subtitle_opacity)))
+        self._btn_pause.setText(self._t("sub_resume") if self._paused else self._t("sub_pause"))
+        self._btn_ocr_mode.setText(self._t("sub_to_ocr"))
         self._src_label.setVisible(self._config.subtitle_bilingual and bool(self._src_label.text()))
         self._hover_bar.adjustSize()
         self._fit_size()

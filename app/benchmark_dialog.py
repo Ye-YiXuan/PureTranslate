@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from .config import AppConfig
+from .i18n import tr
 from .ocr_engine import LocalOCREngine
 from .popup_window import clean_model_output, pick_editorial_font
 from .translator import OllamaTranslator, StreamMetrics
@@ -214,9 +215,9 @@ class BenchmarkDialog(QWidget):
         lay.setSpacing(10)
 
         head = QHBoxLayout()
-        title = QLabel("⚡ 翻译速度测速 (PureTranslate Benchmark)")
-        title.setObjectName("Title")
-        head.addWidget(title)
+        self._title_lbl = QLabel(tr("bench_title", config.ui_language))
+        self._title_lbl.setObjectName("Title")
+        head.addWidget(self._title_lbl)
         head.addStretch(1)
         btn_close = QPushButton("×")
         btn_close.setFixedWidth(28)
@@ -224,41 +225,50 @@ class BenchmarkDialog(QWidget):
         head.addWidget(btn_close)
         lay.addLayout(head)
 
-        hint = QLabel(f"后端：{config.backend.upper()} · 默认模型：{config.default_model}")
+        hint = QLabel(f"Backend: {config.backend.upper()} · Model: {config.default_model}")
         hint.setObjectName("Hint")
         self._hint_label = hint
         lay.addWidget(hint)
 
         opts = QHBoxLayout()
-        self._chk_cpu = QCheckBox("纯 CPU 安全测速（不占显存）")
+        self._chk_cpu = QCheckBox(tr("bench_cpu_chk", config.ui_language))
         self._chk_cpu.setChecked(config.cpu_only)
         opts.addWidget(self._chk_cpu)
         opts.addStretch(1)
 
-        self._btn_cur = QPushButton("测当前模型")
+        self._btn_cur = QPushButton(tr("bench_run_cur", config.ui_language))
         self._btn_cur.setObjectName("Primary")
         self._btn_cur.clicked.connect(lambda: self._start(all_models=False))
         opts.addWidget(self._btn_cur)
 
-        self._btn_all = QPushButton("对比全部本地模型")
+        self._btn_all = QPushButton(tr("bench_run_all", config.ui_language))
         self._btn_all.clicked.connect(lambda: self._start(all_models=True))
         opts.addWidget(self._btn_all)
         lay.addLayout(opts)
 
         self._output = QTextEdit()
         self._output.setReadOnly(True)
-        self._output.setPlaceholderText("点击上方按钮开始测试 OCR 耗时、首字延迟（TTFT）、总耗时与 tok/s…")
         lay.addWidget(self._output, 1)
 
         foot = QHBoxLayout()
-        self._status = QLabel("就绪")
+        self._status = QLabel(tr("bench_ready", config.ui_language))
         self._status.setObjectName("Hint")
         foot.addWidget(self._status, 1)
-        self._btn_copy = QPushButton("复制 Markdown 报告")
+        self._btn_copy = QPushButton(tr("bench_copy_md", config.ui_language))
         self._btn_copy.setEnabled(False)
         self._btn_copy.clicked.connect(self._copy_report)
         foot.addWidget(self._btn_copy)
         lay.addLayout(foot)
+
+    def retranslate_ui(self) -> None:
+        lang = self._config.ui_language
+        self._title_lbl.setText(tr("bench_title", lang))
+        self._chk_cpu.setText(tr("bench_cpu_chk", lang))
+        self._btn_cur.setText(tr("bench_run_cur", lang))
+        self._btn_all.setText(tr("bench_run_all", lang))
+        self._btn_copy.setText(tr("bench_copy_md", lang))
+        if not self._running:
+            self._status.setText(tr("bench_ready", lang))
 
     def open_centered(self, installed_models: List[str]) -> None:
         self._installed_models = [m for m in installed_models if "embed" not in m.lower()]

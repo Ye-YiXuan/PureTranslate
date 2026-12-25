@@ -5,7 +5,7 @@
 **PureRef 风格的 100% 本地离线翻译工具（Windows 桌面端 + Chrome/Edge 扩展）**
 零订阅 · 零额度限制 · 零冗余边框
 
-[![Version](https://img.shields.io/badge/version-v0.2.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate)
+[![Version](https://img.shields.io/badge/version-v0.3.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate)
 [![License](https://img.shields.io/badge/license-MIT-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge-38bdf8?style=flat-square)](#)
 
@@ -31,6 +31,7 @@
 - **沉浸式随滚双语浏览器插件（MV3）**：基于 `IntersectionObserver`（向下预译 2.2 屏）+ `MutationObserver`（支持无限滚动 SPA），内置 `declarativeNetRequest` 自动解决本地 Ollama 403 跨域问题，无需改系统环境变量。
 - **多后端与深度自定义**：同时支持 **Ollama** 与通用 **OpenAI 兼容接口（LM Studio / llama.cpp / vLLM）**，支持在 `config.json` 中配置**自定义术语表（适配 HY-MT1.5 原生术语干预模板）**与翻译风格，托盘右键可一键打开配置与热重载；浏览器扩展弹窗支持自定义 Ollama 地址与网站划词黑名单。
 - **内置翻译速度测速（Benchmark）**：桌面端托盘、卡片右键、浏览器扩展弹窗以及命令行 `benchmark.py` 均支持一键测速，实时统计 **OCR 耗时、首字延迟（TTFT）、总耗时与 `tok/s`**，并支持一键复制 Markdown 报告。
+- **中英双语界面（`i18n`）**：桌面端托盘、浮窗、字幕条与浏览器扩展自动跟随系统语言切换 **简体中文 / English**，也可在托盘右键随时切换。
 - **生图 / 游戏友好**：一键切换 **「纯 CPU 模式（不占显存）」** 与 **「释放 Ollama 显存」**，不与显卡重负载任务打架。
 
 ---
@@ -45,6 +46,21 @@
 
 ### 3. 浏览器扩展 —— 沉浸式向下随滚双语对照（`Alt + B`）
 ![网页随滚双语演示](docs/assets/demo-web-bilingual.gif)
+
+---
+
+## 真机实测性能
+
+测试平台：**Intel Core i7-14700KF + NVIDIA RTX 5070 Ti (16 GB)**，使用内置 `benchmark.py` 热启动实测（两句英文技术段落 → 中文）：
+
+| 组件 / 模型 | 体积 | 运行设备 | 首字延迟 (TTFT) | 总耗时 | 生成速度 |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`translategemma:4b`** | 2.5 GB | RTX 5070 Ti (GPU) | **61 ms** | **0.20 s** | **199.4 tok/s** |
+| **`qwen3.5:4b`** (`think: false`) | 3.4 GB | RTX 5070 Ti (GPU) | **69 ms** | **0.23 s** | **178.7 tok/s** |
+| **`hy-mt1.5:1.8b`**（默认推荐） | 1.1 GB | RTX 5070 Ti (GPU) | **50 ms** | **0.32 s** | **109.1 tok/s** |
+| **`hy-mt1.5:1.8b`**（纯 CPU 模式） | 1.1 GB | i7-14700KF（零显存） | **91 ms** | **0.83 s** | **36.8 tok/s** |
+| **`RapidOCR` (`PP-OCRv6`)** | ~18 MB | CPU（8 线程） | — | **0.55–0.95 s** | 零显存 |
+| **`faster-whisper-base`** | ~145 MB | CPU（`int8` 8 线程） | — | **0.71 s** *（4秒语音）* | 零显存 |
 
 ---
 
@@ -69,9 +85,11 @@ cd PureTranslate
 - 测速命令（可选）：`.venv\Scripts\python.exe benchmark.py --cpu` 或直接在托盘右键点「⚡ 翻译速度测速」
 
 ### 2. 安装浏览器扩展（Chrome / Edge / Brave 通用）
+> **免 Git 懒人安装**：可直接从 [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) 页面下载 `PureTranslate-extension-v0.3.0.zip` 解压加载，无需克隆仓库。
+
 1. 浏览器地址栏打开 `chrome://extensions/`（Edge 打开 `edge://extensions/`）。
 2. 开启右上角 **「开发者模式」**。
-3. 点击 **「加载已解压的扩展程序」**，选择项目里的 `browser-extension` 目录即可。
+3. 点击 **「加载已解压的扩展程序」**，选择解压后的插件目录（或项目里的 `browser-extension` 目录）即可。
 
 > **独立可用**：即使不启动 Python 桌面端，浏览器插件也能直连本机 Ollama 完成划词与整页双语翻译；如果同时开着桌面端，网页内框选截屏（`Alt + S`）会自动调用桌面端本地 RapidOCR 服务桥（`127.0.0.1:17432`）加速。
 

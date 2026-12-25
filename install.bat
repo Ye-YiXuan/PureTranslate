@@ -4,7 +4,7 @@ setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 echo ================================================
-echo   PureTranslate v0.2.0 - Local Setup
+echo   PureTranslate v0.3.0 - Local Setup
 echo ================================================
 echo.
 

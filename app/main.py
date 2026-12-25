@@ -14,6 +14,7 @@ from .audio_subtitle import AudioSubtitleWindow
 from .benchmark_dialog import BenchmarkDialog
 from .config import AppConfig, CONFIG_PATH
 from .hotkeys import WinHotkeyFilter
+from .i18n import tr
 from .local_bridge import LocalOCRBridgeServer
 from .ocr_engine import LocalOCREngine
 from .popup_window import TranslationPopup
@@ -121,78 +122,108 @@ class ScreenTranslatorController(QObject):
         self.signals.models_loaded.connect(self._on_models_loaded)
         self.signals.vram_unloaded.connect(self._on_vram_unloaded)
 
+    def _t(self, key: str, **kwargs) -> str:
+        return tr(key, self.config.ui_language, **kwargs)
+
     def _setup_tray(self) -> None:
         self.tray = QSystemTrayIcon(make_tray_icon(), self.app)
-        self.tray.setToolTip("本地取屏翻译 (Alt+Q 截屏 | Alt+A 音频听译 | Alt+R OCR追字幕)")
+        self._rebuild_tray_menu()
+        self.tray.activated.connect(self._on_tray_activated)
+        self.tray.show()
 
+    def _rebuild_tray_menu(self) -> None:
+        self.tray.setToolTip(self._t("tray_tooltip"))
         menu = QMenu()
-        act_snip = QAction(f"框选截屏翻译 ({self.config.hotkeys['snip_translate']})", menu)
+        hk = self.config.hotkeys
+
+        act_snip = QAction(self._t("menu_snip_translate", hk=hk["snip_translate"]), menu)
         act_snip.triggered.connect(self.start_snip_translate)
         menu.addAction(act_snip)
 
-        act_audio = QAction(f"系统音频实时听译字幕 ({self.config.hotkeys.get('audio_subtitle', 'Alt+A')})", menu)
+        act_audio = QAction(self._t("menu_audio_sub", hk=hk.get("audio_subtitle", "Alt+A")), menu)
         act_audio.triggered.connect(self.start_audio_subtitle)
         menu.addAction(act_audio)
 
-        act_sub = QAction(f"固定区域 OCR 实时追字幕 ({self.config.hotkeys.get('realtime_subtitle', 'Alt+R')})", menu)
+        act_sub = QAction(self._t("menu_ocr_sub", hk=hk.get("realtime_subtitle", "Alt+R")), menu)
         act_sub.triggered.connect(self.start_realtime_subtitle)
         menu.addAction(act_sub)
 
-        act_ocr = QAction(f"框选纯 OCR ({self.config.hotkeys['snip_ocr']})", menu)
+        act_ocr = QAction(self._t("menu_snip_ocr", hk=hk["snip_ocr"]), menu)
         act_ocr.triggered.connect(self.start_snip_ocr)
         menu.addAction(act_ocr)
 
-        act_clip = QAction(f"翻译剪贴板 ({self.config.hotkeys['clipboard_translate']})", menu)
+        act_clip = QAction(self._t("menu_clip_translate", hk=hk["clipboard_translate"]), menu)
         act_clip.triggered.connect(self.translate_clipboard)
         menu.addAction(act_clip)
 
         menu.addSeparator()
 
-        act_sub_unlock = QAction("取消字幕条鼠标穿透", menu)
+        act_sub_unlock = QAction(self._t("menu_unlock_sub"), menu)
         act_sub_unlock.triggered.connect(self._unlock_subtitle_click_through)
         menu.addAction(act_sub_unlock)
 
-        act_sub_stop = QAction("停止实时追字幕", menu)
+        act_sub_stop = QAction(self._t("menu_stop_sub"), menu)
         act_sub_stop.triggered.connect(self._stop_realtime_subtitle)
         menu.addAction(act_sub_stop)
 
-        act_show = QAction("新建/显示翻译窗口", menu)
+        act_show = QAction(self._t("menu_show_popup"), menu)
         act_show.triggered.connect(self._show_or_create_popup)
         menu.addAction(act_show)
 
-        act_close_all = QAction("关闭所有已固定卡片", menu)
+        act_close_all = QAction(self._t("menu_close_all"), menu)
         act_close_all.triggered.connect(self.close_all_popups)
         menu.addAction(act_close_all)
 
-        act_refresh = QAction("刷新本地模型列表", menu)
+        menu.addSeparator()
+
+        act_refresh = QAction(self._t("menu_refresh_models"), menu)
         act_refresh.triggered.connect(self._refresh_models_async)
         menu.addAction(act_refresh)
 
-        act_bench = QAction("⚡ 翻译速度测速 (Benchmark)", menu)
+        act_bench = QAction(self._t("menu_benchmark"), menu)
         act_bench.triggered.connect(self.open_benchmark)
         menu.addAction(act_bench)
 
-        act_cfg = QAction("打开配置文件 (config.json)", menu)
+        act_cfg = QAction(self._t("menu_open_config"), menu)
         act_cfg.triggered.connect(self.open_config_file)
         menu.addAction(act_cfg)
 
-        act_reload = QAction("热重载配置文件", menu)
+        act_reload = QAction(self._t("menu_reload_config"), menu)
         act_reload.triggered.connect(self.reload_config)
         menu.addAction(act_reload)
 
-        act_free = QAction("释放 Ollama 显存", menu)
+        act_free = QAction(self._t("menu_free_vram"), menu)
         act_free.triggered.connect(lambda: self._on_unload_vram(None))
         menu.addAction(act_free)
 
+        lang_menu = menu.addMenu(self._t("menu_ui_lang"))
+        for code, k in (("auto", "lang_auto"), ("zh", "lang_zh"), ("en", "lang_en")):
+            act_l = QAction(self._t(k), lang_menu)
+            act_l.setCheckable(True)
+            act_l.setChecked(self.config.ui_language == code)
+            act_l.triggered.connect(lambda _, c=code: self.set_ui_language(c))
+            lang_menu.addAction(act_l)
+
         menu.addSeparator()
 
-        act_quit = QAction("退出", menu)
+        act_quit = QAction(self._t("menu_quit"), menu)
         act_quit.triggered.connect(self.quit)
         menu.addAction(act_quit)
 
+        self._tray_menu = menu
         self.tray.setContextMenu(menu)
-        self.tray.activated.connect(self._on_tray_activated)
-        self.tray.show()
+
+    def set_ui_language(self, code: str) -> None:
+        self.config.ui_language = code
+        self.config.save()
+        self._rebuild_tray_menu()
+        self._sync_all_popups_settings()
+        if self._subtitle_win is not None:
+            self._subtitle_win.apply_appearance()
+        if self._audio_sub_win is not None:
+            self._audio_sub_win.apply_appearance()
+        if self._benchmark_win is not None:
+            self._benchmark_win.retranslate_ui()
 
     def _on_tray_activated(self, reason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
@@ -234,11 +265,17 @@ class ScreenTranslatorController(QObject):
             openai_base_url=self.config.openai_base_url,
             openai_api_key=self.config.openai_api_key,
         )
+        self._rebuild_tray_menu()
         self._sync_all_popups_settings()
         self._refresh_models_async()
         self.tray.showMessage(
-            "配置已重载",
-            f"后端: {self.config.backend} | 模型: {self.config.default_model} | 术语表: {len(self.config.glossary)} 条",
+            self._t("cfg_reloaded_title"),
+            self._t(
+                "cfg_reloaded_body",
+                backend=self.config.backend,
+                model=self.config.default_model,
+                gloss=len(self.config.glossary),
+            ),
             QSystemTrayIcon.MessageIcon.Information,
             2500,
         )
@@ -293,12 +330,17 @@ class ScreenTranslatorController(QObject):
         ]
         failed = [msg for ok, msg in results if not ok]
         if failed:
-            self.tray.showMessage("热键注册提示", "\n".join(failed), QSystemTrayIcon.MessageIcon.Warning, 4000)
+            self.tray.showMessage(self._t("hotkey_warn_title"), "\n".join(failed), QSystemTrayIcon.MessageIcon.Warning, 4000)
         else:
             hk = self.config.hotkeys
             self.tray.showMessage(
-                "本地取屏翻译已就绪",
-                f"{hk['snip_translate']} 截屏 | {hk.get('audio_subtitle', 'Alt+A')} 音频听译 | {hk.get('realtime_subtitle', 'Alt+R')} OCR字幕",
+                self._t("ready_title"),
+                self._t(
+                    "ready_body",
+                    q=hk["snip_translate"],
+                    a=hk.get("audio_subtitle", "Alt+A"),
+                    r=hk.get("realtime_subtitle", "Alt+R"),
+                ),
                 QSystemTrayIcon.MessageIcon.Information,
                 3000,
             )
@@ -355,13 +397,13 @@ class ScreenTranslatorController(QObject):
         self._mode = "translate"
         if self._reusable_popup is not None and not self._reusable_popup.is_pinned:
             self._reusable_popup.hide()
-        self.snipper.start("拖动框选要翻译的区域  |  右键或 Esc 取消")
+        self.snipper.start(self._t("hint_snip_translate"))
 
     def start_snip_ocr(self) -> None:
         self._mode = "ocr_only"
         if self._reusable_popup is not None and not self._reusable_popup.is_pinned:
             self._reusable_popup.hide()
-        self.snipper.start("拖动框选要识别文字的区域（仅 OCR 并复制） |  右键或 Esc 取消")
+        self.snipper.start(self._t("hint_snip_ocr"))
 
     def start_audio_subtitle(self) -> None:
         if self._subtitle_win is not None and self._subtitle_win.isVisible():
@@ -384,7 +426,7 @@ class ScreenTranslatorController(QObject):
             self._audio_sub_win.stop_listening()
         if self._subtitle_win is not None and self._subtitle_win.isVisible():
             self._subtitle_win.stop_tracking()
-        self.snipper.start("拖动框选要实时追踪翻译的字幕 / 对话区域  |  右键或 Esc 取消")
+        self.snipper.start(self._t("hint_snip_subtitle"))
 
     def _unlock_subtitle_click_through(self) -> None:
         if self._subtitle_win is not None and self._subtitle_win.isVisible():
@@ -613,11 +655,11 @@ class ScreenTranslatorController(QObject):
         threading.Thread(target=job, daemon=True).start()
 
     def _on_vram_unloaded(self, popup: Optional[TranslationPopup], count: int) -> None:
-        msg = f"已卸载 {count} 个模型释放显存" if count > 0 else "当前无常驻显存模型"
+        msg = self._t("vram_freed_n", n=count) if count > 0 else self._t("vram_none")
         if popup is not None:
             popup.show_toast(msg, 1600)
         else:
-            self.tray.showMessage("显存释放", msg, QSystemTrayIcon.MessageIcon.Information, 2500)
+            self.tray.showMessage(self._t("vram_freed_title"), msg, QSystemTrayIcon.MessageIcon.Information, 2500)
 
     def quit(self) -> None:
         self._stop_realtime_subtitle()

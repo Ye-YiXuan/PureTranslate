@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from .config import AppConfig, BUILTIN_PRESETS, TARGET_LANGUAGES, TRANSLATION_STYLES
+from .i18n import tr
 
 
 SHADOW_MARGIN = 16
@@ -651,6 +652,18 @@ class TranslationPopup(QWidget):
             return "#8e949f" if muted else "#e6e8ec"
         return "#94a3b8" if muted else "#24292f"
 
+    def _t(self, key: str, **kwargs) -> str:
+        return tr(key, self._config.ui_language, **kwargs)
+
+    def _retranslate_widgets(self) -> None:
+        self._btn_tab_text.setText(self._t("btn_source"))
+        self._btn_tab_img.setText(self._t("btn_image"))
+        self._btn_stick_img.setText(self._t("btn_sticker"))
+        self._btn_side_retrans.setText(self._t("btn_retranslate"))
+        self._src_edit.setPlaceholderText(self._t("src_placeholder"))
+        self._btn_copy.setText(self._t("btn_copy"))
+        self._btn_compare.setText(self._t("btn_compare"))
+
     def apply_appearance(self) -> None:
         self.card.setStyleSheet(_build_qss(self._config.theme, self._font_family, self._config.font_size))
         self.setWindowOpacity(max(0.45, min(1.0, self._config.opacity)))
@@ -658,6 +671,7 @@ class TranslationPopup(QWidget):
             self._shadow.setColor(QColor(0, 0, 0, 100))
         else:
             self._shadow.setColor(QColor(15, 23, 42, 42))
+        self._retranslate_widgets()
         self._render_main_text()
         self._hover_pill.adjustSize()
         self._position_overlays()
@@ -805,7 +819,7 @@ class TranslationPopup(QWidget):
             return
         self._peeking = True
         if self._last_pil_image is not None:
-            self._peek_tag.setText("原图闪看（松开 Space 返回译文）")
+            self._peek_tag.setText(self._t("peek_img"))
             pix = pil_to_qpixmap(
                 self._last_pil_image,
                 max_w=max(120, self.card.width() - 36),
@@ -813,7 +827,7 @@ class TranslationPopup(QWidget):
             )
             self._peek_body.setPixmap(pix)
         elif self._source_text:
-            self._peek_tag.setText("原文闪看（松开 Space 返回译文）")
+            self._peek_tag.setText(self._t("peek_txt"))
             self._peek_body.setPixmap(QPixmap())
             self._peek_body.setText(self._source_text)
         else:
@@ -1121,28 +1135,28 @@ class TranslationPopup(QWidget):
         menu.addAction(info_act)
         menu.addSeparator()
 
-        act_copy = QAction("复制译文（双击卡片）", menu)
+        act_copy = QAction(self._t("ctx_copy"), menu)
         act_copy.triggered.connect(self._copy_translation)
         menu.addAction(act_copy)
 
         if self._source_text:
-            act_copy_src = QAction("复制原文", menu)
+            act_copy_src = QAction(self._t("ctx_copy_src"), menu)
             act_copy_src.triggered.connect(self._copy_source)
             menu.addAction(act_copy_src)
 
-        act_cmp = QAction("收起并排对照" if self._side_mode else "并排对照（左原文 / 右译文）", menu)
+        act_cmp = QAction(self._t("ctx_cmp_close") if self._side_mode else self._t("ctx_cmp_open"), menu)
         act_cmp.triggered.connect(self.toggle_compare_drawer)
         menu.addAction(act_cmp)
 
         if self._last_pil_image is not None:
-            act_stick = QAction("原图独立贴屏 (PureRef 贴纸)", menu)
+            act_stick = QAction(self._t("ctx_sticker"), menu)
             act_stick.triggered.connect(self.spawn_image_sticker)
             menu.addAction(act_stick)
 
         menu.addSeparator()
 
         # Switch model (instant re-translate)
-        m_menu = menu.addMenu("切换模型（立即重译）")
+        m_menu = menu.addMenu(self._t("ctx_models"))
         m_menu.setStyleSheet(qss)
         m_group = QActionGroup(m_menu)
         m_group.setExclusive(True)
@@ -1168,7 +1182,7 @@ class TranslationPopup(QWidget):
             m_group.addAction(act)
             m_menu.addAction(act)
 
-        l_menu = menu.addMenu("目标语言")
+        l_menu = menu.addMenu(self._t("ctx_langs"))
         l_menu.setStyleSheet(qss)
         l_group = QActionGroup(l_menu)
         l_group.setExclusive(True)
@@ -1180,28 +1194,28 @@ class TranslationPopup(QWidget):
             l_group.addAction(act)
             l_menu.addAction(act)
 
-        opt_menu = menu.addMenu("模式与外观")
+        opt_menu = menu.addMenu(self._t("ctx_mode_theme"))
         opt_menu.setStyleSheet(qss)
 
-        act_cpu = QAction("纯 CPU 模式（不占显存）", opt_menu)
+        act_cpu = QAction(self._t("ctx_cpu"), opt_menu)
         act_cpu.setCheckable(True)
         act_cpu.setChecked(self._config.cpu_only)
-        act_cpu.triggered.connect(lambda c: self._toggle_cfg("cpu_only", c, "已切纯CPU模式" if c else "已切GPU加速"))
+        act_cpu.triggered.connect(lambda c: self._toggle_cfg("cpu_only", c, "CPU" if c else "GPU"))
         opt_menu.addAction(act_cpu)
 
-        act_vlm = QAction("看图直译模式（VLM 免OCR）", opt_menu)
+        act_vlm = QAction(self._t("ctx_vlm"), opt_menu)
         act_vlm.setCheckable(True)
         act_vlm.setChecked(self._config.vlm_mode)
-        act_vlm.triggered.connect(lambda c: self._toggle_cfg("vlm_mode", c, "下次截屏启用看图直译" if c else "已恢复 OCR+翻译"))
+        act_vlm.triggered.connect(lambda c: self._toggle_cfg("vlm_mode", c, "VLM ON" if c else "OCR+LLM"))
         opt_menu.addAction(act_vlm)
 
-        act_overlay = QAction("原位覆盖截屏区域", opt_menu)
+        act_overlay = QAction(self._t("ctx_overlay"), opt_menu)
         act_overlay.setCheckable(True)
         act_overlay.setChecked(self._config.overlay_on_snip)
-        act_overlay.triggered.connect(lambda c: self._toggle_cfg("overlay_on_snip", c, "下次截屏原位覆盖" if c else "下次截屏贴边显示"))
+        act_overlay.triggered.connect(lambda c: self._toggle_cfg("overlay_on_snip", c, "Overlay" if c else "Dock"))
         opt_menu.addAction(act_overlay)
 
-        act_pin = QAction("固定当前卡片（点窗外不消失）", opt_menu)
+        act_pin = QAction(self._t("ctx_pin"), opt_menu)
         act_pin.setCheckable(True)
         act_pin.setChecked(self._pinned)
         act_pin.triggered.connect(self._toggle_pin)
@@ -1209,13 +1223,13 @@ class TranslationPopup(QWidget):
 
         opt_menu.addSeparator()
 
-        act_light = QAction("外观：温润纸白（护眼阅读）", opt_menu)
+        act_light = QAction(self._t("ctx_theme_light"), opt_menu)
         act_light.setCheckable(True)
         act_light.setChecked(self._config.theme == "light")
         act_light.triggered.connect(lambda: self._set_theme("light"))
         opt_menu.addAction(act_light)
 
-        act_dark = QAction("外观：暗灰极简 (PureRef风)", opt_menu)
+        act_dark = QAction(self._t("ctx_theme_dark"), opt_menu)
         act_dark.setCheckable(True)
         act_dark.setChecked(self._config.theme == "dark")
         act_dark.triggered.connect(lambda: self._set_theme("dark"))
@@ -1223,23 +1237,23 @@ class TranslationPopup(QWidget):
 
         menu.addSeparator()
 
-        act_free = QAction("释放 Ollama 显存", menu)
+        act_free = QAction(self._t("menu_free_vram"), menu)
         act_free.triggered.connect(lambda: self.unload_vram_requested.emit(self))
         menu.addAction(act_free)
 
-        act_bench = QAction("⚡ 翻译速度测速", menu)
+        act_bench = QAction(self._t("menu_benchmark"), menu)
         act_bench.triggered.connect(self.benchmark_requested.emit)
         menu.addAction(act_bench)
 
-        act_cfg_open = QAction("编辑配置文件 (术语表/热键/后端)", menu)
+        act_cfg_open = QAction(self._t("ctx_edit_cfg"), menu)
         act_cfg_open.triggered.connect(self.open_config_requested.emit)
         menu.addAction(act_cfg_open)
 
-        act_close = QAction("关闭此卡片（中键 / Esc）", menu)
+        act_close = QAction(self._t("ctx_close"), menu)
         act_close.triggered.connect(self._close_self)
         menu.addAction(act_close)
 
-        act_close_all = QAction("关闭全部卡片", menu)
+        act_close_all = QAction(self._t("ctx_close_all"), menu)
         act_close_all.triggered.connect(self.close_all_requested.emit)
         menu.addAction(act_close_all)
 
@@ -1284,13 +1298,13 @@ class TranslationPopup(QWidget):
         txt = self._translation_text.strip()
         if txt:
             QGuiApplication.clipboard().setText(txt)
-            self.show_toast("✓ 已复制")
+            self.show_toast(self._t("toast_copied"))
 
     def _copy_source(self) -> None:
         txt = (self._src_edit.toPlainText() or self._source_text).strip()
         if txt:
             QGuiApplication.clipboard().setText(txt)
-            self.show_toast("✓ 已复制原文")
+            self.show_toast(self._t("toast_copied_src"))
 
     def _close_self(self) -> None:
         self._stop_peek()

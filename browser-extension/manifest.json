@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "PureTranslate · 本地极速翻译",
+  "name": "PureTranslate",
   "short_name": "PureTranslate",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "完全离线免费的本地大模型网页翻译插件：划词悬浮卡片、段落双语对照、网页框选截屏翻译，直连本机 Ollama。",
   "icons": {
     "16": "icons/icon-16.png",

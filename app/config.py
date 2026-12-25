@@ -95,6 +95,7 @@ class AppConfig:
     auto_pin: bool = True
     overlay_on_snip: bool = False
     theme: str = "light"                         # "light" | "dark"
+    ui_language: str = "auto"                    # "auto" | "zh" | "en"
     font_size: int = 14
     opacity: float = 0.96
     subtitle_interval_ms: int = 450

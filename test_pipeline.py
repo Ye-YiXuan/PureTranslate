@@ -307,6 +307,11 @@ def test_audio_subtitle() -> None:
     win._fit_size()
     assert win.width() >= 700
     win.close()
+    # Verify i18n zh/en switching
+    from app.i18n import tr as i18n_tr
+    assert i18n_tr("btn_copy", "zh") == "复制"
+    assert i18n_tr("btn_copy", "en") == "Copy"
+
     # Verify benchmark dialog & markdown report formatter
     from app.benchmark_dialog import BenchmarkDialog, BenchmarkEntry, format_markdown_report
 

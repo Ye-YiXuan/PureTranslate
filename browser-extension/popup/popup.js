@@ -15,8 +15,41 @@ const btnBench = document.getElementById('btnBench');
 const btnClear = document.getElementById('btnClear');
 const btnFreeVram = document.getElementById('btnFreeVram');
 
+const isZh = (navigator.language || 'zh').toLowerCase().startsWith('zh');
+const L = isZh
+  ? {
+      snip: '网页框选翻译',
+      bi: '双语翻译本页',
+      bench: '⚡ 翻译测速',
+      clear: '清除页内译文',
+      free: '释放 Ollama 显存',
+      connected: (n, bridge) => `Ollama 已连接 (${n} 模型)${bridge ? ' · RapidOCR 桥已连' : ' · VLM 截屏可用'}`,
+      offline: (err) => `未连上 Ollama (${err || '请检查地址'})`,
+      disableHost: (h) => `在 ${h} 禁用划词`,
+      noHost: '当前页无需禁用划词',
+    }
+  : {
+      snip: 'Snip Webpage',
+      bi: 'Bilingual Page',
+      bench: '⚡ Benchmark',
+      clear: 'Clear Page',
+      free: 'Unload Ollama VRAM',
+      connected: (n, bridge) => `Ollama ready (${n} models)${bridge ? ' · OCR Bridge' : ' · VLM Ready'}`,
+      offline: (err) => `Ollama offline (${err || 'check URL'})`,
+      disableHost: (h) => `Disable selection on ${h}`,
+      noHost: 'Selection disabled on system page',
+    };
+
 let currentHost = '';
 let disabledHosts = [];
+
+function applyLocale() {
+  btnSnip.innerHTML = `${L.snip} <span>Alt+S</span>`;
+  btnBilingual.innerHTML = `${L.bi} <span>Alt+B</span>`;
+  btnBench.textContent = L.bench;
+  btnClear.textContent = L.clear;
+  btnFreeVram.textContent = L.free;
+}
 
 async function getActiveTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -41,6 +74,7 @@ async function savePatch(patch) {
 }
 
 async function init() {
+  applyLocale();
   const [resp, tab] = await Promise.all([
     chrome.runtime.sendMessage({ type: 'GET_STATUS' }),
     getActiveTab(),
@@ -54,11 +88,10 @@ async function init() {
 
   const { ollama, bridgeOnline, settings } = resp;
   if (ollama?.ok) {
-    const ocrNote = bridgeOnline ? ' · RapidOCR 桥已连' : ' · VLM 截屏可用';
-    statusLine.textContent = `Ollama 已连接 (${ollama.models.length} 模型)${ocrNote}`;
+    statusLine.textContent = L.connected(ollama.models.length, bridgeOnline);
     statusLine.className = 'sub ok';
   } else {
-    statusLine.textContent = `未连上 Ollama (${ollama?.error || '请检查地址'})`;
+    statusLine.textContent = L.offline(ollama?.error);
     statusLine.className = 'sub err';
   }
 
@@ -86,11 +119,11 @@ async function init() {
   disabledHosts = Array.isArray(settings.disabledHosts) ? [...settings.disabledHosts] : [];
   if (tab?.url && /^https?:\/\//.test(tab.url)) {
     currentHost = new URL(tab.url).hostname;
-    disableSiteLabel.textContent = `在 ${currentHost} 禁用划词`;
+    disableSiteLabel.textContent = L.disableHost(currentHost);
     chkDisableSite.checked = disabledHosts.includes(currentHost);
   } else {
     chkDisableSite.disabled = true;
-    disableSiteLabel.textContent = '当前页无需禁用划词';
+    disableSiteLabel.textContent = L.noHost;
   }
 }
 

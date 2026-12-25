@@ -13,6 +13,7 @@
   "auto_pin": true,
   "overlay_on_snip": false,
   "theme": "light",
+  "ui_language": "auto",
   "font_size": 14,
   "opacity": 0.96,
   "subtitle_interval_ms": 450,
