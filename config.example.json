@@ -1,0 +1,32 @@
+{
+  "ollama_url": "http://127.0.0.1:11434",
+  "default_model": "hy-mt1.5:1.8b",
+  "vlm_model": "qwen3.5:4b",
+  "target_lang": "auto",
+  "cpu_only": false,
+  "vlm_mode": false,
+  "auto_pin": true,
+  "overlay_on_snip": false,
+  "theme": "light",
+  "font_size": 14,
+  "opacity": 0.96,
+  "subtitle_interval_ms": 450,
+  "subtitle_font_size": 20,
+  "subtitle_opacity": 0.88,
+  "subtitle_bilingual": false,
+  "subtitle_context": true,
+  "subtitle_theme": "cinema",
+  "asr_model": "base",
+  "asr_language": "auto",
+  "asr_device": "auto",
+  "asr_models_dir": "",
+  "keep_alive": "10m",
+  "auto_copy_translation": false,
+  "hotkeys": {
+    "snip_translate": "Alt+Q",
+    "snip_ocr": "Alt+W",
+    "clipboard_translate": "Alt+E",
+    "realtime_subtitle": "Alt+R",
+    "audio_subtitle": "Alt+A"
+  }
+}

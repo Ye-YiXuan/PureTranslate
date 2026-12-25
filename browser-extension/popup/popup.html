@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>本地极速翻译</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="head">
+      <div class="brand">
+        <span class="badge">译</span>
+        <div>
+          <div class="title">本地极速翻译</div>
+          <div class="sub" id="statusLine">正在检测本机 Ollama…</div>
+        </div>
+      </div>
+    </header>
+
+    <section class="actions">
+      <button id="btnSnip" class="btn primary">网页框选翻译 <span>Alt+S</span></button>
+      <button id="btnBilingual" class="btn">双语翻译本页 <span>Alt+B</span></button>
+      <button id="btnClear" class="btn">清除页内译文</button>
+      <button id="btnFreeVram" class="btn">释放显存</button>
+    </section>
+
+    <section class="group">
+      <label class="field">
+        <span>本地模型</span>
+        <select id="modelSelect"></select>
+      </label>
+
+      <label class="field">
+        <span>目标语言</span>
+        <select id="langSelect">
+          <option value="auto">自动 (中⇄英 / 日→中)</option>
+          <option value="zh">简体中文</option>
+          <option value="en">English</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>卡片外观</span>
+        <select id="themeSelect">
+          <option value="light">浅色磨砂纸感</option>
+          <option value="dark">暗灰极简 (PureRef风)</option>
+        </select>
+      </label>
+    </section>
+
+    <section class="toggles">
+      <label class="toggle">
+        <input type="checkbox" id="chkInstant" />
+        <span>划词松手即译（跳过「译」小圆点）</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="chkCpu" />
+        <span>纯 CPU 模式（生图/游戏时不占显存）</span>
+      </label>
+    </section>
+
+    <footer class="tips">
+      <div>页内快捷：<code>Alt+T</code> 浮窗译选中/悬停段 · <code>Alt+D</code> 段落双语</div>
+      <div>卡片手势：拖动移动 · 双击复制 · 中键关闭 · 右键换模型</div>
+    </footer>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>

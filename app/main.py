@@ -1,0 +1,585 @@
+from __future__ import annotations
+
+import sys
+import threading
+from typing import Dict, List, Optional
+
+from PIL import Image
+from PySide6.QtCore import QObject, QRect, Qt, Signal
+from PySide6.QtGui import QAction, QColor, QFont, QGuiApplication, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+
+from .audio_subtitle import AudioSubtitleWindow
+from .config import AppConfig
+from .hotkeys import WinHotkeyFilter
+from .local_bridge import LocalOCRBridgeServer
+from .ocr_engine import LocalOCREngine
+from .popup_window import TranslationPopup
+from .snip_overlay import MultiScreenSnipper
+from .subtitle_tracker import SubtitleOverlayWindow
+from .translator import OllamaTranslator, StreamMetrics
+
+
+def make_tray_icon() -> QIcon:
+    pix = QPixmap(64, 64)
+    pix.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setBrush(QColor("#0284c7"))
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.drawRoundedRect(4, 4, 56, 56, 14, 14)
+    painter.setPen(QColor("#ffffff"))
+    painter.setFont(QFont("Microsoft YaHei UI", 26, QFont.Weight.Bold))
+    painter.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, "译")
+    painter.end()
+    return QIcon(pix)
+
+
+class WorkerSignals(QObject):
+    ocr_done = Signal(int, str, float, bool)        # req_id, text, ocr_ms, ocr_only
+    chunk_ready = Signal(int, str)                  # req_id, text_chunk
+    translation_done = Signal(int, object, float)   # req_id, StreamMetrics, ocr_ms
+    error = Signal(int, str)                        # req_id, err_msg
+    models_loaded = Signal(list)
+    vram_unloaded = Signal(object, int)             # (popup, count)
+
+
+class ScreenTranslatorController(QObject):
+    def __init__(self, app: QApplication) -> None:
+        super().__init__()
+        self.app = app
+        self.config = AppConfig.load()
+        self.ocr = LocalOCREngine()
+        self.ocr_bridge = LocalOCRBridgeServer(self.ocr)
+        self.ocr_bridge.start()
+        self.translator = OllamaTranslator(self.config.ollama_url)
+        self.snipper = MultiScreenSnipper()
+        self.signals = WorkerSignals()
+        self.hotkey_filter = WinHotkeyFilter()
+
+        self._installed_models: List[str] = []
+        self._popups: List[TranslationPopup] = []
+        self._reusable_popup: Optional[TranslationPopup] = None
+        self._subtitle_win: Optional[SubtitleOverlayWindow] = None
+        self._audio_sub_win: Optional[AudioSubtitleWindow] = None
+
+        self._mode = "translate"  # "translate" | "ocr_only" | "subtitle"
+        self._req_counter = 0
+        self._req_lock = threading.Lock()
+        self._req_to_popup: Dict[int, TranslationPopup] = {}
+        self._popup_active_req: Dict[int, int] = {}  # id(popup) -> latest req_id
+
+        self._bind_signals()
+        self._setup_tray()
+        self._register_hotkeys()
+
+        # Preload lightweight CPU OCR + query Ollama tags in background (never touches GPU VRAM)
+        threading.Thread(target=self._background_init, daemon=True).start()
+
+    def _create_popup(self) -> TranslationPopup:
+        popup = TranslationPopup(self.config, self._installed_models)
+        popup.retranslate_requested.connect(self._on_retranslate_text)
+        popup.retranslate_image_requested.connect(self._on_retranslate_image)
+        popup.unload_vram_requested.connect(self._on_unload_vram)
+        popup.close_all_requested.connect(self.close_all_popups)
+        popup.settings_changed.connect(self._sync_all_popups_settings)
+        popup.pin_changed.connect(self._on_pin_changed)
+        popup.closed_by_user.connect(self._on_popup_closed)
+        self._popups.append(popup)
+        return popup
+
+    def _acquire_popup_for_new_capture(self, auto_pin: bool) -> TranslationPopup:
+        # Reuse existing unpinned popup if available; pinned popups stay untouched!
+        if self._reusable_popup is not None and not self._reusable_popup.is_pinned:
+            popup = self._reusable_popup
+        else:
+            popup = self._create_popup()
+            self._reusable_popup = popup
+
+        popup.sync_from_config(self._installed_models)
+        popup.set_pinned(auto_pin)
+        if auto_pin and popup is self._reusable_popup:
+            self._reusable_popup = None
+        return popup
+
+    def _bind_signals(self) -> None:
+        self.snipper.captured.connect(self._on_region_captured)
+        self.signals.ocr_done.connect(self._on_ocr_done)
+        self.signals.chunk_ready.connect(self._on_chunk_ready)
+        self.signals.translation_done.connect(self._on_translation_done)
+        self.signals.error.connect(self._on_worker_error)
+        self.signals.models_loaded.connect(self._on_models_loaded)
+        self.signals.vram_unloaded.connect(self._on_vram_unloaded)
+
+    def _setup_tray(self) -> None:
+        self.tray = QSystemTrayIcon(make_tray_icon(), self.app)
+        self.tray.setToolTip("本地取屏翻译 (Alt+Q 截屏 | Alt+A 音频听译 | Alt+R OCR追字幕)")
+
+        menu = QMenu()
+        act_snip = QAction(f"框选截屏翻译 ({self.config.hotkeys['snip_translate']})", menu)
+        act_snip.triggered.connect(self.start_snip_translate)
+        menu.addAction(act_snip)
+
+        act_audio = QAction(f"系统音频实时听译字幕 ({self.config.hotkeys.get('audio_subtitle', 'Alt+A')})", menu)
+        act_audio.triggered.connect(self.start_audio_subtitle)
+        menu.addAction(act_audio)
+
+        act_sub = QAction(f"固定区域 OCR 实时追字幕 ({self.config.hotkeys.get('realtime_subtitle', 'Alt+R')})", menu)
+        act_sub.triggered.connect(self.start_realtime_subtitle)
+        menu.addAction(act_sub)
+
+        act_ocr = QAction(f"框选纯 OCR ({self.config.hotkeys['snip_ocr']})", menu)
+        act_ocr.triggered.connect(self.start_snip_ocr)
+        menu.addAction(act_ocr)
+
+        act_clip = QAction(f"翻译剪贴板 ({self.config.hotkeys['clipboard_translate']})", menu)
+        act_clip.triggered.connect(self.translate_clipboard)
+        menu.addAction(act_clip)
+
+        menu.addSeparator()
+
+        act_sub_unlock = QAction("取消字幕条鼠标穿透", menu)
+        act_sub_unlock.triggered.connect(self._unlock_subtitle_click_through)
+        menu.addAction(act_sub_unlock)
+
+        act_sub_stop = QAction("停止实时追字幕", menu)
+        act_sub_stop.triggered.connect(self._stop_realtime_subtitle)
+        menu.addAction(act_sub_stop)
+
+        act_show = QAction("新建/显示翻译窗口", menu)
+        act_show.triggered.connect(self._show_or_create_popup)
+        menu.addAction(act_show)
+
+        act_close_all = QAction("关闭所有已固定卡片", menu)
+        act_close_all.triggered.connect(self.close_all_popups)
+        menu.addAction(act_close_all)
+
+        act_refresh = QAction("刷新 Ollama 模型列表", menu)
+        act_refresh.triggered.connect(self._refresh_models_async)
+        menu.addAction(act_refresh)
+
+        act_free = QAction("释放 Ollama 显存", menu)
+        act_free.triggered.connect(lambda: self._on_unload_vram(None))
+        menu.addAction(act_free)
+
+        menu.addSeparator()
+
+        act_quit = QAction("退出", menu)
+        act_quit.triggered.connect(self.quit)
+        menu.addAction(act_quit)
+
+        self.tray.setContextMenu(menu)
+        self.tray.activated.connect(self._on_tray_activated)
+        self.tray.show()
+
+    def _on_tray_activated(self, reason) -> None:
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            self._show_or_create_popup()
+        elif reason == QSystemTrayIcon.ActivationReason.DoubleClick:
+            self.start_snip_translate()
+
+    def _show_or_create_popup(self) -> None:
+        if self._reusable_popup is not None:
+            self._reusable_popup.show_for_rect(None)
+            return
+        popup = self._create_popup()
+        self._reusable_popup = popup
+        popup.set_pinned(False)
+        popup.show_for_rect(None)
+
+    def close_all_popups(self) -> None:
+        for p in list(self._popups):
+            try:
+                p.hide()
+                p.deleteLater()
+            except Exception:
+                pass
+        self._popups.clear()
+        self._reusable_popup = None
+        self._req_to_popup.clear()
+        self._popup_active_req.clear()
+
+    def _on_pin_changed(self, popup: TranslationPopup, pinned: bool) -> None:
+        if pinned and popup is self._reusable_popup:
+            self._reusable_popup = None
+        elif not pinned and self._reusable_popup is None:
+            self._reusable_popup = popup
+
+    def _on_popup_closed(self, popup: TranslationPopup) -> None:
+        # Clean up extra pinned cards when closed to avoid leaking widgets
+        if popup is not self._reusable_popup:
+            if popup in self._popups:
+                self._popups.remove(popup)
+            self._popup_active_req.pop(id(popup), None)
+            for rid, p in list(self._req_to_popup.items()):
+                if p is popup:
+                    self._req_to_popup.pop(rid, None)
+            popup.deleteLater()
+
+    def _sync_all_popups_settings(self) -> None:
+        for p in self._popups:
+            p.sync_from_config(self._installed_models)
+
+    def _register_hotkeys(self) -> None:
+        self.app.installNativeEventFilter(self.hotkey_filter)
+        results = [
+            self.hotkey_filter.register(self.config.hotkeys["snip_translate"], self.start_snip_translate),
+            self.hotkey_filter.register(self.config.hotkeys["snip_ocr"], self.start_snip_ocr),
+            self.hotkey_filter.register(self.config.hotkeys["clipboard_translate"], self.translate_clipboard),
+            self.hotkey_filter.register(
+                self.config.hotkeys.get("realtime_subtitle", "Alt+R"),
+                self.start_realtime_subtitle,
+            ),
+            self.hotkey_filter.register(
+                self.config.hotkeys.get("audio_subtitle", "Alt+A"),
+                self.start_audio_subtitle,
+            ),
+        ]
+        failed = [msg for ok, msg in results if not ok]
+        if failed:
+            self.tray.showMessage("热键注册提示", "\n".join(failed), QSystemTrayIcon.MessageIcon.Warning, 4000)
+        else:
+            hk = self.config.hotkeys
+            self.tray.showMessage(
+                "本地取屏翻译已就绪",
+                f"{hk['snip_translate']} 截屏 | {hk.get('audio_subtitle', 'Alt+A')} 音频听译 | {hk.get('realtime_subtitle', 'Alt+R')} OCR字幕",
+                QSystemTrayIcon.MessageIcon.Information,
+                3000,
+            )
+
+    def _background_init(self) -> None:
+        try:
+            self.ocr.load()
+        except Exception:
+            pass
+        models = self.translator.list_models()
+        self.signals.models_loaded.emit(models)
+
+    def _refresh_models_async(self) -> None:
+        def job():
+            models = self.translator.list_models()
+            self.signals.models_loaded.emit(models)
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def _on_models_loaded(self, models: list) -> None:
+        self._installed_models = models
+        for p in self._popups:
+            p.sync_from_config(models)
+        if self._subtitle_win is not None:
+            self._subtitle_win.set_installed_models(models)
+        if self._audio_sub_win is not None:
+            self._audio_sub_win.set_installed_models(models)
+
+    def _alloc_request(self, popup: TranslationPopup) -> int:
+        with self._req_lock:
+            self._req_counter += 1
+            rid = self._req_counter
+            self._req_to_popup[rid] = popup
+            self._popup_active_req[id(popup)] = rid
+            return rid
+
+    def _is_stale(self, req_id: int) -> bool:
+        with self._req_lock:
+            popup = self._req_to_popup.get(req_id)
+            if popup is None:
+                return True
+            return self._popup_active_req.get(id(popup)) != req_id
+
+    def _popup_for_req(self, req_id: int) -> Optional[TranslationPopup]:
+        with self._req_lock:
+            popup = self._req_to_popup.get(req_id)
+            if popup is None:
+                return None
+            if self._popup_active_req.get(id(popup)) != req_id:
+                return None
+            return popup
+
+    def start_snip_translate(self) -> None:
+        self._mode = "translate"
+        if self._reusable_popup is not None and not self._reusable_popup.is_pinned:
+            self._reusable_popup.hide()
+        self.snipper.start("拖动框选要翻译的区域  |  右键或 Esc 取消")
+
+    def start_snip_ocr(self) -> None:
+        self._mode = "ocr_only"
+        if self._reusable_popup is not None and not self._reusable_popup.is_pinned:
+            self._reusable_popup.hide()
+        self.snipper.start("拖动框选要识别文字的区域（仅 OCR 并复制） |  右键或 Esc 取消")
+
+    def start_audio_subtitle(self) -> None:
+        if self._subtitle_win is not None and self._subtitle_win.isVisible():
+            self._subtitle_win.stop_tracking()
+        if self._audio_sub_win is None:
+            self._audio_sub_win = AudioSubtitleWindow(
+                self.config, self.translator, self._installed_models
+            )
+            self._audio_sub_win.switch_to_ocr_requested.connect(self.start_realtime_subtitle)
+            self._audio_sub_win.settings_changed.connect(self._sync_all_popups_settings)
+        self._audio_sub_win.set_installed_models(self._installed_models)
+        if self._audio_sub_win.isVisible():
+            self._audio_sub_win.stop_listening()
+        else:
+            self._audio_sub_win.start_listening()
+
+    def start_realtime_subtitle(self) -> None:
+        self._mode = "subtitle"
+        if self._audio_sub_win is not None and self._audio_sub_win.isVisible():
+            self._audio_sub_win.stop_listening()
+        if self._subtitle_win is not None and self._subtitle_win.isVisible():
+            self._subtitle_win.stop_tracking()
+        self.snipper.start("拖动框选要实时追踪翻译的字幕 / 对话区域  |  右键或 Esc 取消")
+
+    def _unlock_subtitle_click_through(self) -> None:
+        if self._subtitle_win is not None and self._subtitle_win.isVisible():
+            self._subtitle_win.set_click_through(False)
+        if self._audio_sub_win is not None and self._audio_sub_win.isVisible():
+            self._audio_sub_win.set_click_through(False)
+
+    def _stop_realtime_subtitle(self) -> None:
+        if self._subtitle_win is not None:
+            self._subtitle_win.stop_tracking()
+        if self._audio_sub_win is not None:
+            self._audio_sub_win.stop_listening()
+
+    def translate_clipboard(self) -> None:
+        text = (QGuiApplication.clipboard().text() or "").strip()
+        popup = self._acquire_popup_for_new_capture(auto_pin=self.config.auto_pin)
+        popup.set_snip_image(None)
+        if not text:
+            popup.show_for_rect(None)
+            popup.set_status("剪贴板为空")
+            return
+        popup.set_source_text(text, show_panel=False)
+        popup.clear_translation()
+        popup.show_for_rect(None)
+        self._start_text_translation(popup, text, ocr_ms=0.0)
+
+    def _on_region_captured(self, image: Image.Image, snip_rect: QRect) -> None:
+        if self._mode == "subtitle":
+            if self._subtitle_win is None:
+                self._subtitle_win = SubtitleOverlayWindow(
+                    self.config, self.ocr, self.translator, self._installed_models
+                )
+                self._subtitle_win.reselect_requested.connect(self.start_realtime_subtitle)
+                self._subtitle_win.switch_to_audio_requested.connect(self.start_audio_subtitle)
+                self._subtitle_win.settings_changed.connect(self._sync_all_popups_settings)
+            self._subtitle_win.set_installed_models(self._installed_models)
+            self._subtitle_win.start_tracking(snip_rect)
+            return
+
+        popup = self._acquire_popup_for_new_capture(auto_pin=self.config.auto_pin)
+        popup.set_snip_image(image)
+        popup.clear_translation()
+        popup.set_source_text("", show_panel=(self._mode == "ocr_only"))
+        popup.show_for_rect(snip_rect)
+
+        req_id = self._alloc_request(popup)
+        if self._mode == "ocr_only":
+            popup.set_status("正在离线 OCR 识别...")
+            threading.Thread(target=self._run_ocr_only, args=(req_id, image), daemon=True).start()
+            return
+
+        if self.config.vlm_mode:
+            vlm_model = self._pick_vlm_model()
+            mode_tag = "纯CPU" if self.config.cpu_only else "GPU"
+            popup.set_source_text("[看图直译模式：已直接发送截图至视觉模型]", show_panel=False)
+            popup.set_status(f"看图直译中 ({vlm_model} · {mode_tag})...")
+            threading.Thread(
+                target=self._run_vlm_translate,
+                args=(req_id, image, vlm_model),
+                daemon=True,
+            ).start()
+        else:
+            popup.set_status("正在离线 OCR 识别...")
+            threading.Thread(
+                target=self._run_ocr_and_translate,
+                args=(req_id, image),
+                daemon=True,
+            ).start()
+
+    def _pick_vlm_model(self) -> str:
+        cur = self.config.default_model
+        if any(k in cur.lower() for k in ("qwen3.5", "vl", "gemma4", "llava")):
+            return cur
+        return self.config.vlm_model
+
+    def _on_retranslate_text(self, popup: TranslationPopup, text: str) -> None:
+        popup.clear_translation("翻译中…")
+        self._start_text_translation(popup, text, ocr_ms=0.0)
+
+    def _on_retranslate_image(self, popup: TranslationPopup) -> None:
+        if popup.last_image is None:
+            return
+        popup.clear_translation("看图直译中…")
+        req_id = self._alloc_request(popup)
+        vlm_model = self._pick_vlm_model()
+        threading.Thread(
+            target=self._run_vlm_translate,
+            args=(req_id, popup.last_image, vlm_model),
+            daemon=True,
+        ).start()
+
+    def _start_text_translation(self, popup: TranslationPopup, text: str, ocr_ms: float) -> None:
+        req_id = self._alloc_request(popup)
+        mode_tag = "纯CPU" if self.config.cpu_only else "GPU"
+        popup.set_status(f"翻译中 ({self.config.default_model} · {mode_tag})...")
+        threading.Thread(
+            target=self._run_text_translate,
+            args=(req_id, text, ocr_ms),
+            daemon=True,
+        ).start()
+
+    def _run_ocr_only(self, req_id: int, image: Image.Image) -> None:
+        try:
+            res = self.ocr.recognize(image)
+            if self._is_stale(req_id):
+                return
+            self.signals.ocr_done.emit(req_id, res.text, res.elapsed_ms, True)
+        except Exception as e:
+            self.signals.error.emit(req_id, f"OCR 失败: {e}")
+
+    def _run_ocr_and_translate(self, req_id: int, image: Image.Image) -> None:
+        try:
+            res = self.ocr.recognize(image)
+            if self._is_stale(req_id):
+                return
+            self.signals.ocr_done.emit(req_id, res.text, res.elapsed_ms, False)
+            if not res.text.strip():
+                # Seamless auto-fallback to local VLM when OCR finds no text (formulas/art fonts)
+                vlm_model = self._pick_vlm_model()
+                self.signals.error.emit(req_id, f"OCR 未检出文字，自动切换 {vlm_model} 看图直译…")
+                self._run_vlm_translate(req_id, image, vlm_model)
+                return
+            self._run_text_translate(req_id, res.text, res.elapsed_ms)
+        except Exception as e:
+            self.signals.error.emit(req_id, f"识别/翻译失败: {e}")
+
+    def _run_text_translate(self, req_id: int, text: str, ocr_ms: float) -> None:
+        try:
+            for chunk, metrics in self.translator.translate_stream(
+                text=text,
+                model_id=self.config.default_model,
+                target_lang=self.config.target_lang,
+                cpu_only=self.config.cpu_only,
+                keep_alive=self.config.keep_alive,
+                should_cancel=lambda: self._is_stale(req_id),
+            ):
+                if self._is_stale(req_id):
+                    return
+                if chunk:
+                    self.signals.chunk_ready.emit(req_id, chunk)
+                if metrics is not None:
+                    self.signals.translation_done.emit(req_id, metrics, ocr_ms)
+        except Exception as e:
+            self.signals.error.emit(req_id, f"Ollama 翻译失败: {e}")
+
+    def _run_vlm_translate(self, req_id: int, image: Image.Image, vlm_model: str) -> None:
+        try:
+            for chunk, metrics in self.translator.translate_image_stream(
+                image=image,
+                model_id=vlm_model,
+                target_lang=self.config.target_lang,
+                cpu_only=self.config.cpu_only,
+                keep_alive=self.config.keep_alive,
+                should_cancel=lambda: self._is_stale(req_id),
+            ):
+                if self._is_stale(req_id):
+                    return
+                if chunk:
+                    self.signals.chunk_ready.emit(req_id, chunk)
+                if metrics is not None:
+                    self.signals.translation_done.emit(req_id, metrics, 0.0)
+        except Exception as e:
+            self.signals.error.emit(req_id, f"VLM 看图翻译失败: {e}")
+
+    def _on_ocr_done(self, req_id: int, text: str, ocr_ms: float, ocr_only: bool) -> None:
+        popup = self._popup_for_req(req_id)
+        if popup is None:
+            return
+        popup.set_source_text(text, show_panel=False)
+        if ocr_only:
+            if text.strip():
+                QGuiApplication.clipboard().setText(text)
+                popup.set_translation_text(text)
+                popup.set_status(f"纯 OCR · {ocr_ms:.0f}ms")
+                popup.show_toast("✓ 已复制原文")
+            else:
+                popup.set_translation_text("未识别到文字", muted=True)
+                popup.set_status(f"纯 OCR · {ocr_ms:.0f}ms")
+        else:
+            mode_tag = "纯CPU" if self.config.cpu_only else "GPU"
+            popup.set_status(f"OCR {ocr_ms:.0f}ms · 翻译中 ({self.config.default_model} · {mode_tag})…")
+
+    def _on_chunk_ready(self, req_id: int, chunk: str) -> None:
+        popup = self._popup_for_req(req_id)
+        if popup is None:
+            return
+        popup.append_translation(chunk)
+
+    def _on_translation_done(self, req_id: int, metrics: StreamMetrics, ocr_ms: float) -> None:
+        popup = self._popup_for_req(req_id)
+        if popup is None:
+            return
+        popup.finalize_translation()
+        if self.config.auto_copy_translation:
+            txt = popup.translation_text.strip()
+            if txt:
+                QGuiApplication.clipboard().setText(txt)
+        parts = [self.config.default_model]
+        if ocr_ms > 0:
+            parts.append(f"OCR {ocr_ms:.0f}ms")
+        parts.append(f"首字 {metrics.ttft_ms:.0f}ms")
+        parts.append(f"翻译 {metrics.total_ms / 1000:.2f}s")
+        if metrics.tokens > 0 and metrics.total_ms > 0:
+            tps = metrics.tokens / (metrics.total_ms / 1000.0)
+            parts.append(f"{tps:.0f} tok/s")
+        mode_tag = "纯CPU" if self.config.cpu_only else "GPU"
+        parts.append(mode_tag)
+        popup.set_status(" · ".join(parts))
+
+    def _on_worker_error(self, req_id: int, err: str) -> None:
+        popup = self._popup_for_req(req_id)
+        if popup is None:
+            return
+        popup.set_status(err)
+
+    def _on_unload_vram(self, popup: Optional[TranslationPopup]) -> None:
+        if popup is not None:
+            popup.set_status("正在卸载 Ollama 模型释放显存...")
+
+        def job():
+            cnt = self.translator.unload_all_models()
+            self.signals.vram_unloaded.emit(popup, cnt)
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def _on_vram_unloaded(self, popup: Optional[TranslationPopup], count: int) -> None:
+        msg = f"已卸载 {count} 个模型释放显存" if count > 0 else "当前无常驻显存模型"
+        if popup is not None:
+            popup.show_toast(msg, 1600)
+        else:
+            self.tray.showMessage("显存释放", msg, QSystemTrayIcon.MessageIcon.Information, 2500)
+
+    def quit(self) -> None:
+        self._stop_realtime_subtitle()
+        self.ocr_bridge.stop()
+        self.hotkey_filter.unregister_all()
+        self.close_all_popups()
+        self.tray.hide()
+        self.app.quit()
+
+
+def main() -> int:
+    QApplication.setHighDpiScaleFactorRoundingPolicy(
+        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+    )
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+    controller = ScreenTranslatorController(app)
+    app._controller = controller
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

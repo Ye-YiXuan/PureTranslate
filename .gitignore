@@ -1,0 +1,29 @@
+# Python environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+
+# Local user config & downloaded models (keep config.example.json tracked)
+config.json
+models/
+*.gguf
+*.onnx
+*.bin
+
+# Logs & OS junk
+*.log
+logs/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Chrome auto-generated unpacked extension metadata
+browser-extension/_metadata/
+
+# Temporary scripts/outputs
+scratch/
+*.tmp
