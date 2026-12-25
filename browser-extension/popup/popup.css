@@ -5,10 +5,10 @@
 }
 
 body {
-  width: 316px;
-  background: #fcfcfd;
-  color: #1e293b;
-  font-family: "Microsoft YaHei UI", "Segoe UI", -apple-system, sans-serif;
+  width: 326px;
+  background: #fafaf8;
+  color: #24292f;
+  font-family: "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
   font-size: 13px;
 }
 
@@ -16,7 +16,7 @@ body {
   padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .head {
@@ -47,6 +47,13 @@ body {
   font-weight: 600;
   font-size: 14px;
   color: #0f172a;
+}
+
+.title small {
+  font-weight: 400;
+  font-size: 11px;
+  color: #94a3b8;
+  margin-left: 3px;
 }
 
 .sub {
@@ -82,7 +89,7 @@ body {
 
 .btn:hover {
   background: #f1f5f9;
-  border-color: rgba(15, 23, 42, 0.2);
+  border-color: rgba(15, 23, 42, 0.22);
 }
 
 .btn span {
@@ -100,14 +107,31 @@ body {
   background: #0f172a;
 }
 
+.btn.subtle {
+  width: 100%;
+  padding: 6px 9px;
+  color: #475569;
+  background: #f8fafc;
+}
+
+.bench-box {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: #334155;
+}
+
 .group {
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 10px;
   border-radius: 9px;
-  background: #f8fafc;
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: #f4f5f7;
+  border: 1px solid rgba(15, 23, 42, 0.07);
 }
 
 .field {
@@ -119,8 +143,9 @@ body {
   color: #475569;
 }
 
-.field select {
-  width: 184px;
+.field select,
+.field input {
+  width: 188px;
   padding: 5px 8px;
   border-radius: 6px;
   border: 1px solid rgba(15, 23, 42, 0.14);
@@ -148,7 +173,7 @@ body {
 
 .tips {
   border-top: 1px solid rgba(15, 23, 42, 0.08);
-  padding-top: 9px;
+  padding-top: 8px;
   font-size: 11px;
   line-height: 1.6;
   color: #64748b;

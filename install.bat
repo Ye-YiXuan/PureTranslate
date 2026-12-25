@@ -4,7 +4,7 @@ setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 echo ================================================
-echo   PureTranslate v0.1.0 - Local Setup
+echo   PureTranslate v0.2.0 - Local Setup
 echo ================================================
 echo.
 
@@ -74,7 +74,7 @@ if %errorlevel%==0 (
 echo.
 echo ================================================
 echo   Setup complete!
-echo   - Desktop app: double-click "启动翻译_无黑框.vbs"
+echo   - Desktop app: double-click "start.vbs" (or "start_debug.bat" for console logs)
 echo   - Browser ext: load "browser-extension/" in chrome://extensions
 echo ================================================
 pause

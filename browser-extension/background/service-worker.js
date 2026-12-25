@@ -10,6 +10,7 @@ const DEFAULT_SETTINGS = {
   fontSize: 14,
   opacity: 0.96,
   keepAlive: '10m',
+  disabledHosts: [],
 };
 
 const LANG_INFO = {
@@ -366,6 +367,34 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (message.type === 'UNLOAD_VRAM') {
         const count = await unloadOllamaVram(settings.ollamaUrl);
         sendResponse({ ok: true, count });
+        return;
+      }
+
+      if (message.type === 'RUN_BENCHMARK') {
+        const sample =
+          'Running lightweight translation models locally removes network latency and API rate limits while keeping data private.';
+        const modelId = message.model || settings.model;
+        const cpuOnly = typeof message.cpuOnly === 'boolean' ? message.cpuOnly : settings.cpuOnly;
+        const { style, messages } = buildMessages(sample, modelId, 'zh');
+        const payload = {
+          model: modelId,
+          messages,
+          stream: true,
+          keep_alive: cpuOnly ? '0s' : settings.keepAlive,
+          options: buildOptions(style, cpuOnly),
+        };
+        if (style === 'llm') payload.think = false;
+        let out = '';
+        const metrics = await streamOllamaChat(
+          settings.ollamaUrl,
+          payload,
+          (c) => {
+            out += c;
+          }
+        );
+        const genSec = Math.max(0.05, (metrics.totalMs - metrics.ttftMs) / 1000);
+        const tps = metrics.tokens > 0 ? Math.round((metrics.tokens / genSec) * 10) / 10 : 0;
+        sendResponse({ ok: true, model: modelId, cpuOnly, metrics, tps, output: out.trim() });
         return;
       }
 

@@ -1,8 +1,13 @@
 {
+  "backend": "ollama",
   "ollama_url": "http://127.0.0.1:11434",
+  "openai_base_url": "http://127.0.0.1:1234/v1",
+  "openai_api_key": "",
   "default_model": "hy-mt1.5:1.8b",
   "vlm_model": "qwen3.5:4b",
   "target_lang": "auto",
+  "translation_style": "default",
+  "glossary": {},
   "cpu_only": false,
   "vlm_mode": false,
   "auto_pin": true,

@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .config import AppConfig, BUILTIN_PRESETS, TARGET_LANGUAGES
+from .config import AppConfig, BUILTIN_PRESETS, TARGET_LANGUAGES, TRANSLATION_STYLES
 
 
 SHADOW_MARGIN = 16
@@ -426,6 +426,8 @@ class TranslationPopup(QWidget):
     retranslate_image_requested = Signal(object)
     settings_changed = Signal()
     unload_vram_requested = Signal(object)
+    benchmark_requested = Signal()
+    open_config_requested = Signal()
     close_all_requested = Signal()
     pin_changed = Signal(object, bool)
     closed_by_user = Signal(object)
@@ -1224,6 +1226,14 @@ class TranslationPopup(QWidget):
         act_free = QAction("释放 Ollama 显存", menu)
         act_free.triggered.connect(lambda: self.unload_vram_requested.emit(self))
         menu.addAction(act_free)
+
+        act_bench = QAction("⚡ 翻译速度测速", menu)
+        act_bench.triggered.connect(self.benchmark_requested.emit)
+        menu.addAction(act_bench)
+
+        act_cfg_open = QAction("编辑配置文件 (术语表/热键/后端)", menu)
+        act_cfg_open.triggered.connect(self.open_config_requested.emit)
+        menu.addAction(act_cfg_open)
 
         act_close = QAction("关闭此卡片（中键 / Esc）", menu)
         act_close.triggered.connect(self._close_self)

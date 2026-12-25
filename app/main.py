@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 import threading
 from typing import Dict, List, Optional
@@ -10,7 +11,8 @@ from PySide6.QtGui import QAction, QColor, QFont, QGuiApplication, QIcon, QPaint
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from .audio_subtitle import AudioSubtitleWindow
-from .config import AppConfig
+from .benchmark_dialog import BenchmarkDialog
+from .config import AppConfig, CONFIG_PATH
 from .hotkeys import WinHotkeyFilter
 from .local_bridge import LocalOCRBridgeServer
 from .ocr_engine import LocalOCREngine
@@ -52,7 +54,12 @@ class ScreenTranslatorController(QObject):
         self.ocr = LocalOCREngine()
         self.ocr_bridge = LocalOCRBridgeServer(self.ocr)
         self.ocr_bridge.start()
-        self.translator = OllamaTranslator(self.config.ollama_url)
+        self.translator = OllamaTranslator(
+            base_url=self.config.ollama_url,
+            backend=self.config.backend,
+            openai_base_url=self.config.openai_base_url,
+            openai_api_key=self.config.openai_api_key,
+        )
         self.snipper = MultiScreenSnipper()
         self.signals = WorkerSignals()
         self.hotkey_filter = WinHotkeyFilter()
@@ -62,6 +69,7 @@ class ScreenTranslatorController(QObject):
         self._reusable_popup: Optional[TranslationPopup] = None
         self._subtitle_win: Optional[SubtitleOverlayWindow] = None
         self._audio_sub_win: Optional[AudioSubtitleWindow] = None
+        self._benchmark_win: Optional[BenchmarkDialog] = None
 
         self._mode = "translate"  # "translate" | "ocr_only" | "subtitle"
         self._req_counter = 0
@@ -81,6 +89,8 @@ class ScreenTranslatorController(QObject):
         popup.retranslate_requested.connect(self._on_retranslate_text)
         popup.retranslate_image_requested.connect(self._on_retranslate_image)
         popup.unload_vram_requested.connect(self._on_unload_vram)
+        popup.benchmark_requested.connect(self.open_benchmark)
+        popup.open_config_requested.connect(self.open_config_file)
         popup.close_all_requested.connect(self.close_all_popups)
         popup.settings_changed.connect(self._sync_all_popups_settings)
         popup.pin_changed.connect(self._on_pin_changed)
@@ -154,9 +164,21 @@ class ScreenTranslatorController(QObject):
         act_close_all.triggered.connect(self.close_all_popups)
         menu.addAction(act_close_all)
 
-        act_refresh = QAction("刷新 Ollama 模型列表", menu)
+        act_refresh = QAction("刷新本地模型列表", menu)
         act_refresh.triggered.connect(self._refresh_models_async)
         menu.addAction(act_refresh)
+
+        act_bench = QAction("⚡ 翻译速度测速 (Benchmark)", menu)
+        act_bench.triggered.connect(self.open_benchmark)
+        menu.addAction(act_bench)
+
+        act_cfg = QAction("打开配置文件 (config.json)", menu)
+        act_cfg.triggered.connect(self.open_config_file)
+        menu.addAction(act_cfg)
+
+        act_reload = QAction("热重载配置文件", menu)
+        act_reload.triggered.connect(self.reload_config)
+        menu.addAction(act_reload)
 
         act_free = QAction("释放 Ollama 显存", menu)
         act_free.triggered.connect(lambda: self._on_unload_vram(None))
@@ -186,6 +208,40 @@ class ScreenTranslatorController(QObject):
         self._reusable_popup = popup
         popup.set_pinned(False)
         popup.show_for_rect(None)
+
+    def open_benchmark(self) -> None:
+        if self._benchmark_win is None:
+            self._benchmark_win = BenchmarkDialog(
+                self.config, self.ocr, self.translator, self._installed_models
+            )
+        self._benchmark_win.open_centered(self._installed_models)
+
+    def open_config_file(self) -> None:
+        if not CONFIG_PATH.exists():
+            self.config.save()
+        try:
+            os.startfile(str(CONFIG_PATH))
+        except Exception as e:
+            self.tray.showMessage("打开配置失败", str(e), QSystemTrayIcon.MessageIcon.Warning, 3000)
+
+    def reload_config(self) -> None:
+        fresh = AppConfig.load()
+        for field_name in fresh.__dataclass_fields__:
+            setattr(self.config, field_name, getattr(fresh, field_name))
+        self.translator.update_endpoints(
+            backend=self.config.backend,
+            ollama_url=self.config.ollama_url,
+            openai_base_url=self.config.openai_base_url,
+            openai_api_key=self.config.openai_api_key,
+        )
+        self._sync_all_popups_settings()
+        self._refresh_models_async()
+        self.tray.showMessage(
+            "配置已重载",
+            f"后端: {self.config.backend} | 模型: {self.config.default_model} | 术语表: {len(self.config.glossary)} 条",
+            QSystemTrayIcon.MessageIcon.Information,
+            2500,
+        )
 
     def close_all_popups(self) -> None:
         for p in list(self._popups):
@@ -464,6 +520,8 @@ class ScreenTranslatorController(QObject):
                 cpu_only=self.config.cpu_only,
                 keep_alive=self.config.keep_alive,
                 should_cancel=lambda: self._is_stale(req_id),
+                glossary=self.config.glossary,
+                translation_style=self.config.translation_style,
             ):
                 if self._is_stale(req_id):
                     return

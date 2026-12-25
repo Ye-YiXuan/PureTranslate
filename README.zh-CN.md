@@ -5,7 +5,7 @@
 **PureRef 风格的 100% 本地离线翻译工具（Windows 桌面端 + Chrome/Edge 扩展）**
 零订阅 · 零额度限制 · 零冗余边框
 
-[![Version](https://img.shields.io/badge/version-v0.1.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate)
+[![Version](https://img.shields.io/badge/version-v0.2.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate)
 [![License](https://img.shields.io/badge/license-MIT-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge-38bdf8?style=flat-square)](#)
 
@@ -29,6 +29,8 @@
   - **`Alt + A` 系统音频实时听译**：Windows 原生 WASAPI 回环监听（免虚拟声卡，自动探测 SteelSeries Sonar 等多声道播放设备）→ 本地 `faster-whisper`（纯 CPU `int8`，零显存占用）→ `HY-MT1.5` 带前文语境流式译出，完美适配 YouTube / 直播 / 无字幕视频。
   - **`Alt + R` 固定区域 OCR 追字幕**：像素帧差门控 + 逐词生长防抖 + 文本去重，适合无配音游戏与硬字幕。
 - **沉浸式随滚双语浏览器插件（MV3）**：基于 `IntersectionObserver`（向下预译 2.2 屏）+ `MutationObserver`（支持无限滚动 SPA），内置 `declarativeNetRequest` 自动解决本地 Ollama 403 跨域问题，无需改系统环境变量。
+- **多后端与深度自定义**：同时支持 **Ollama** 与通用 **OpenAI 兼容接口（LM Studio / llama.cpp / vLLM）**，支持在 `config.json` 中配置**自定义术语表（适配 HY-MT1.5 原生术语干预模板）**与翻译风格，托盘右键可一键打开配置与热重载；浏览器扩展弹窗支持自定义 Ollama 地址与网站划词黑名单。
+- **内置翻译速度测速（Benchmark）**：桌面端托盘、卡片右键、浏览器扩展弹窗以及命令行 `benchmark.py` 均支持一键测速，实时统计 **OCR 耗时、首字延迟（TTFT）、总耗时与 `tok/s`**，并支持一键复制 Markdown 报告。
 - **生图 / 游戏友好**：一键切换 **「纯 CPU 模式（不占显存）」** 与 **「释放 Ollama 显存」**，不与显卡重负载任务打架。
 
 ---
@@ -62,8 +64,9 @@ cd PureTranslate
 安装脚本会自动创建 `.venv`、安装依赖（支持勾选清华 PyPI 与魔搭 ModelScope 国内高速源）、预下载离线 RapidOCR（`PP-OCRv6`）权重，并拉取超轻量的 **`hy-mt1.5:1.8b`**（约 1.1 GB）专用翻译模型（可选是否顺带安装 `qwen3.5:4b` 用于 VLM 看图直译）。
 
 **启动方式**：
-- 双击 **`启动翻译_无黑框.vbs`**（静默常驻右下角系统托盘，推荐）
-- 双击 **`启动翻译.bat`**（带终端日志，方便调试）
+- 双击 **`start.vbs`**（静默常驻右下角系统托盘，推荐）
+- 双击 **`start_debug.bat`**（带终端日志，方便调试）
+- 测速命令（可选）：`.venv\Scripts\python.exe benchmark.py --cpu` 或直接在托盘右键点「⚡ 翻译速度测速」
 
 ### 2. 安装浏览器扩展（Chrome / Edge / Brave 通用）
 1. 浏览器地址栏打开 `chrome://extensions/`（Edge 打开 `edge://extensions/`）。

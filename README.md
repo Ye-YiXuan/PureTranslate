@@ -5,7 +5,7 @@
 **PureRef-inspired, 100% local & offline translator for Windows Desktop + Chrome/Edge.**
 Zero subscriptions. Zero API limits. Zero visual clutter.
 
-[![Version](https://img.shields.io/badge/version-v0.1.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate)
+[![Version](https://img.shields.io/badge/version-v0.2.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate)
 [![License](https://img.shields.io/badge/license-MIT-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge-38bdf8?style=flat-square)](#)
 
@@ -26,6 +26,8 @@ Most screen translators feel like bulky forms; most browser translators lock spe
   - **`Alt + A` System Audio Live Subtitles**: Windows WASAPI loopback (no virtual cable needed, auto-detects multi-channel devices like SteelSeries Sonar) → local `faster-whisper` (CPU `int8`, zero VRAM) → contextual `HY-MT1.5` streaming subtitles.
   - **`Alt + R` Fixed-Region OCR Subtitles**: Frame-diff gated + progressive-caption debounced OCR for unvoiced games and hardcoded subtitles.
 - **Immersive Chrome / Edge MV3 Extension**: Scroll-ahead (`2.2×` viewport lookahead) bilingual page translation, selection PureRef floating cards, and in-page screenshot capture — connects directly to local Ollama with built-in CORS handling (no env vars required).
+- **OpenAI-Compatible Backends & Custom Glossary**: Works seamlessly with **Ollama**, **LM Studio**, **llama.cpp**, or **vLLM** (`backend: "openai"` in `config.json`), supports custom terminology glossaries (using HY-MT1.5's native terminology intervention prompt) and style presets (`academic` / `casual`), plus one-click config reload from the tray.
+- **Built-In Speed Benchmark**: Measure OCR latency, TTFT, total latency, and `tok/s` right from the desktop tray (`⚡ Benchmark`), browser extension popup, or CLI (`benchmark.py`) — with one-click Markdown report copy.
 - **GPU-Friendly (`Pure CPU Mode` & `Free VRAM`)**: Toggle CPU-only inference (`num_gpu=0`) anytime while gaming or generating images, or unload Ollama VRAM in one click.
 
 ---
@@ -59,7 +61,8 @@ cd PureTranslate
 `install.bat` creates `.venv`, installs dependencies, pre-downloads offline RapidOCR (`PP-OCRv6`) weights, and pulls the lightweight **`hy-mt1.5:1.8b`** (~1.1 GB) translation model (with an optional prompt for `qwen3.5:4b` if you want VLM image-direct translation).
 
 Launch silently to the system tray:
-- Double-click **`启动翻译_无黑框.vbs`** (silent tray mode) or **`启动翻译.bat`** (with console logs).
+- Double-click **`start.vbs`** (silent tray mode) or **`start_debug.bat`** (with console logs).
+- Run a quick speed benchmark anytime via the tray menu (`⚡ 翻译速度测速`) or CLI: `.venv\Scripts\python.exe benchmark.py --cpu`.
 
 ### 2. Load the Browser Extension (Chrome / Edge / Brave)
 1. Open `chrome://extensions/` (or `edge://extensions/`).
@@ -109,9 +112,10 @@ PureTranslate/
 ├── app/
 │   ├── main.py              # Tray controller, global hotkeys & request router
 │   ├── popup_window.py      # PureRef-style editorial card, side-split drawer & image sticker
+│   ├── benchmark_dialog.py  # PureRef-style live translation speed benchmark UI
 │   ├── snip_overlay.py      # Multi-monitor HiDPI screen snipping overlay
 │   ├── ocr_engine.py        # RapidOCR (PP-OCRv6) + two-column reading order & smart merging
-│   ├── translator.py        # Streaming Ollama client (HY-MT1.5 / TranslateGemma / Qwen3.5 VLM)
+│   ├── translator.py        # Streaming Ollama + OpenAI-compatible client (glossary & styles)
 │   ├── subtitle_tracker.py  # Fixed-region OCR subtitle tracker with progressive debounce
 │   ├── audio_subtitle.py    # WASAPI loopback multi-device auto-detect + faster-whisper ASR
 │   ├── local_bridge.py      # Local HTTP RapidOCR bridge (127.0.0.1:17432) for browser extension
@@ -119,6 +123,9 @@ PureTranslate/
 │   └── config.py            # Config & model registry
 ├── browser-extension/       # Chrome / Edge Manifest V3 extension (Shadow DOM + DNR CORS)
 ├── docs/assets/             # README animated GIF demos
+├── start.vbs                # Silent desktop tray launcher
+├── start_debug.bat          # Console debug launcher
+├── benchmark.py             # CLI speed benchmark tool
 ├── config.example.json      # Default configuration template
 ├── install.bat              # One-click Windows setup script
 ├── warmup_models.py         # Offline RapidOCR pre-downloader

@@ -44,7 +44,24 @@ def test_prompts() -> None:
     _, p1 = build_prompt("Hello world", "hy-mt1.5:1.8b", "auto")
     _, p2 = build_prompt("Hello world", "translategemma:4b", "auto")
     assert "中文" in p1 and "Chinese (zh-Hans)" in p2
-    print("[PASS] Language detection & model-specific prompts verified")
+    # Verify glossary terminology intervention (HY-MT1.5 native & generic LLM)
+    _, hymt_gloss = build_prompt(
+        "The Transformer uses Self-Attention.",
+        "hy-mt1.5:1.8b",
+        "zh",
+        glossary={"Self-Attention": "自注意力机制"},
+    )
+    assert "参考下面的翻译" in hymt_gloss and "Self-Attention 翻译成 自注意力机制" in hymt_gloss
+
+    sys_p, _ = build_prompt(
+        "The Transformer uses Self-Attention.",
+        "qwen3.5:4b",
+        "zh",
+        glossary={"Self-Attention": "自注意力机制"},
+        translation_style="academic",
+    )
+    assert sys_p and "自注意力机制" in sys_p and "学术论文" in sys_p
+    print("[PASS] Language detection, glossary & model-specific prompts verified")
 
 
 def test_qt_ui() -> None:
@@ -290,7 +307,17 @@ def test_audio_subtitle() -> None:
     win._fit_size()
     assert win.width() >= 700
     win.close()
-    print(f"[PASS] Audio subtitle verified | local models found: {list(catalog.keys())}")
+    # Verify benchmark dialog & markdown report formatter
+    from app.benchmark_dialog import BenchmarkDialog, BenchmarkEntry, format_markdown_report
+
+    md = format_markdown_report(
+        520.0,
+        [BenchmarkEntry("hy-mt1.5:1.8b", "GPU", 75.0, 380.0, 42, 137.7, "示例译文")],
+    )
+    assert "137.7 tok/s" in md and "520 ms" in md
+    b_win = BenchmarkDialog(cfg, LocalOCREngine(), tr, ["hy-mt1.5:1.8b"])
+    b_win.close()
+    print(f"[PASS] Audio subtitle & benchmark UI verified | local models found: {list(catalog.keys())}")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 (() => {
-  if (window.__LOCAL_PUREREF_TRANSLATOR_LOADED__) return;
-  window.__LOCAL_PUREREF_TRANSLATOR_LOADED__ = true;
+  if (window.__PURETRANSLATE_LOADED__) return;
+  window.__PURETRANSLATE_LOADED__ = true;
 
   const DEFAULT_SETTINGS = {
     model: 'hy-mt1.5:1.8b',
@@ -10,6 +10,7 @@
     theme: 'light',
     fontSize: 14,
     opacity: 0.96,
+    disabledHosts: [],
   };
 
   let settings = { ...DEFAULT_SETTINGS };
@@ -61,7 +62,7 @@
 
   // --- Isolated Shadow DOM Overlay Root ---
   const host = document.createElement('div');
-  host.id = 'local-pureref-translator-host';
+  host.id = 'puretranslate-host';
   host.style.cssText =
     'position:fixed;inset:0;z-index:2147483647;pointer-events:none;width:0;height:0;overflow:visible;';
   document.documentElement.appendChild(host);
@@ -334,9 +335,9 @@
   }
 
   function ensureBilingualStyle() {
-    if (document.getElementById('local-pr-bilingual-style')) return;
+    if (document.getElementById('puretranslate-bilingual-style')) return;
     const s = document.createElement('style');
-    s.id = 'local-pr-bilingual-style';
+    s.id = 'puretranslate-bilingual-style';
     s.textContent = `
       .local-pr-bilingual-line {
         display: block;
@@ -792,7 +793,7 @@
   // =========================================================================
   const BLOCK_SELECTOR = 'p, h1, h2, h3, h4, li, blockquote, dd, figcaption, td';
   const SKIP_ANCESTOR_SELECTOR =
-    'pre, code, kbd, samp, script, style, noscript, nav, header, footer, aside, button, textarea, input, select, svg, .katex, .MathJax, [contenteditable="true"], #local-pureref-translator-host';
+    'pre, code, kbd, samp, script, style, noscript, nav, header, footer, aside, button, textarea, input, select, svg, .katex, .MathJax, [contenteditable="true"], #puretranslate-host';
 
   const bilingualEngine = {
     active: false,
@@ -1163,6 +1164,11 @@
 
   document.addEventListener('mouseup', (e) => {
     if (e.button !== 0 || e.target === host) return;
+    const curHost = location.hostname || '';
+    if (Array.isArray(settings.disabledHosts) && curHost && settings.disabledHosts.includes(curHost)) {
+      removeTriggerDot();
+      return;
+    }
     setTimeout(() => {
       const sel = window.getSelection();
       const text = (sel ? sel.toString() : '').trim();

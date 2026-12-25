@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>本地极速翻译</title>
+  <title>PureTranslate</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
@@ -12,7 +12,7 @@
       <div class="brand">
         <span class="badge">译</span>
         <div>
-          <div class="title">本地极速翻译</div>
+          <div class="title">PureTranslate <small>v0.2.0</small></div>
           <div class="sub" id="statusLine">正在检测本机 Ollama…</div>
         </div>
       </div>
@@ -21,9 +21,11 @@
     <section class="actions">
       <button id="btnSnip" class="btn primary">网页框选翻译 <span>Alt+S</span></button>
       <button id="btnBilingual" class="btn">双语翻译本页 <span>Alt+B</span></button>
+      <button id="btnBench" class="btn">⚡ 翻译测速</button>
       <button id="btnClear" class="btn">清除页内译文</button>
-      <button id="btnFreeVram" class="btn">释放显存</button>
     </section>
+
+    <div id="benchBox" class="bench-box" hidden></div>
 
     <section class="group">
       <label class="field">
@@ -45,9 +47,14 @@
       <label class="field">
         <span>卡片外观</span>
         <select id="themeSelect">
-          <option value="light">浅色磨砂纸感</option>
+          <option value="light">温润纸白（护眼）</option>
           <option value="dark">暗灰极简 (PureRef风)</option>
         </select>
+      </label>
+
+      <label class="field">
+        <span>Ollama 地址</span>
+        <input type="url" id="ollamaUrlInput" placeholder="http://127.0.0.1:11434" />
       </label>
     </section>
 
@@ -60,6 +67,14 @@
         <input type="checkbox" id="chkCpu" />
         <span>纯 CPU 模式（生图/游戏时不占显存）</span>
       </label>
+      <label class="toggle">
+        <input type="checkbox" id="chkDisableSite" />
+        <span id="disableSiteLabel">在当前网站禁用划词小圆点</span>
+      </label>
+    </section>
+
+    <section class="bottom-row">
+      <button id="btnFreeVram" class="btn subtle">释放 Ollama 显存</button>
     </section>
 
     <footer class="tips">

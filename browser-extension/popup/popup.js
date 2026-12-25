@@ -2,16 +2,29 @@ const statusLine = document.getElementById('statusLine');
 const modelSelect = document.getElementById('modelSelect');
 const langSelect = document.getElementById('langSelect');
 const themeSelect = document.getElementById('themeSelect');
+const ollamaUrlInput = document.getElementById('ollamaUrlInput');
 const chkInstant = document.getElementById('chkInstant');
 const chkCpu = document.getElementById('chkCpu');
+const chkDisableSite = document.getElementById('chkDisableSite');
+const disableSiteLabel = document.getElementById('disableSiteLabel');
+const benchBox = document.getElementById('benchBox');
 
 const btnSnip = document.getElementById('btnSnip');
 const btnBilingual = document.getElementById('btnBilingual');
+const btnBench = document.getElementById('btnBench');
 const btnClear = document.getElementById('btnClear');
 const btnFreeVram = document.getElementById('btnFreeVram');
 
-async function sendToActiveTab(message) {
+let currentHost = '';
+let disabledHosts = [];
+
+async function getActiveTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab || null;
+}
+
+async function sendToActiveTab(message) {
+  const tab = await getActiveTab();
   if (!tab?.id) return false;
   try {
     await chrome.tabs.sendMessage(tab.id, message);
@@ -28,7 +41,11 @@ async function savePatch(patch) {
 }
 
 async function init() {
-  const resp = await chrome.runtime.sendMessage({ type: 'GET_STATUS' });
+  const [resp, tab] = await Promise.all([
+    chrome.runtime.sendMessage({ type: 'GET_STATUS' }),
+    getActiveTab(),
+  ]);
+
   if (!resp?.ok) {
     statusLine.textContent = '扩展后台未响应';
     statusLine.className = 'sub err';
@@ -41,7 +58,7 @@ async function init() {
     statusLine.textContent = `Ollama 已连接 (${ollama.models.length} 模型)${ocrNote}`;
     statusLine.className = 'sub ok';
   } else {
-    statusLine.textContent = `未连上本机 Ollama (${ollama?.error || '请启动 Ollama'})`;
+    statusLine.textContent = `未连上 Ollama (${ollama?.error || '请检查地址'})`;
     statusLine.className = 'sub err';
   }
 
@@ -62,8 +79,19 @@ async function init() {
 
   langSelect.value = settings.targetLang || 'auto';
   themeSelect.value = settings.theme || 'light';
+  ollamaUrlInput.value = settings.ollamaUrl || 'http://127.0.0.1:11434';
   chkInstant.checked = Boolean(settings.instantSelect);
   chkCpu.checked = Boolean(settings.cpuOnly);
+
+  disabledHosts = Array.isArray(settings.disabledHosts) ? [...settings.disabledHosts] : [];
+  if (tab?.url && /^https?:\/\//.test(tab.url)) {
+    currentHost = new URL(tab.url).hostname;
+    disableSiteLabel.textContent = `在 ${currentHost} 禁用划词`;
+    chkDisableSite.checked = disabledHosts.includes(currentHost);
+  } else {
+    chkDisableSite.disabled = true;
+    disableSiteLabel.textContent = '当前页无需禁用划词';
+  }
 }
 
 modelSelect.addEventListener('change', async () => {
@@ -78,12 +106,28 @@ themeSelect.addEventListener('change', async () => {
   await savePatch({ theme: themeSelect.value });
 });
 
+ollamaUrlInput.addEventListener('change', async () => {
+  const val = ollamaUrlInput.value.trim().replace(/\/$/, '');
+  if (!val) return;
+  await savePatch({ ollamaUrl: val });
+  await init();
+});
+
 chkInstant.addEventListener('change', async () => {
   await savePatch({ instantSelect: chkInstant.checked });
 });
 
 chkCpu.addEventListener('change', async () => {
   await savePatch({ cpuOnly: chkCpu.checked });
+});
+
+chkDisableSite.addEventListener('change', async () => {
+  if (!currentHost) return;
+  const set = new Set(disabledHosts);
+  if (chkDisableSite.checked) set.add(currentHost);
+  else set.delete(currentHost);
+  disabledHosts = Array.from(set);
+  await savePatch({ disabledHosts });
 });
 
 btnSnip.addEventListener('click', async () => {
@@ -94,6 +138,30 @@ btnSnip.addEventListener('click', async () => {
 btnBilingual.addEventListener('click', async () => {
   const ok = await sendToActiveTab({ type: 'CMD_TOGGLE_BILINGUAL_PAGE' });
   if (ok) window.close();
+});
+
+btnBench.addEventListener('click', async () => {
+  btnBench.disabled = true;
+  benchBox.hidden = false;
+  benchBox.textContent = `⚡ 正在测试 ${modelSelect.value} (${chkCpu.checked ? '纯CPU' : 'GPU'})…`;
+  try {
+    const r = await chrome.runtime.sendMessage({
+      type: 'RUN_BENCHMARK',
+      model: modelSelect.value,
+      cpuOnly: chkCpu.checked,
+    });
+    if (r?.ok) {
+      const m = r.metrics || {};
+      const sec = ((m.totalMs || 0) / 1000).toFixed(2);
+      benchBox.textContent =
+        `✓ ${r.model} (${r.cpuOnly ? '纯CPU' : 'GPU'}) · 首字 ${m.ttftMs}ms · ` +
+        `总计 ${sec}s · ${r.tps} tok/s\n译文：${r.output}`;
+    } else {
+      benchBox.textContent = `✗ 测速失败：${r?.error || '请确认 Ollama 已启动'}`;
+    }
+  } finally {
+    btnBench.disabled = false;
+  }
 });
 
 btnClear.addEventListener('click', async () => {

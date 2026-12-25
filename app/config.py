@@ -26,7 +26,7 @@ BUILTIN_PRESETS: List[ModelPreset] = [
         short_label="HY-MT 1.8B",
         style="hymt",
         supports_vision=False,
-        note="腾讯混元 1.8B 专用翻译，约 1.1GB，极快且适合纯 CPU/GPU",
+        note="腾讯混元 1.8B 专用翻译，约 1.1GB，极快且原生支持术语干预与上下文",
     ),
     ModelPreset(
         id="translategemma:4b",
@@ -72,17 +72,29 @@ TARGET_LANGUAGES = [
 ]
 
 
+TRANSLATION_STYLES = [
+    ("default", "默认自然"),
+    ("academic", "学术论文（保留关键英文术语）"),
+    ("casual", "影视/游戏口语自然"),
+]
+
+
 @dataclass
 class AppConfig:
+    backend: str = "ollama"                      # "ollama" | "openai"
     ollama_url: str = "http://127.0.0.1:11434"
+    openai_base_url: str = "http://127.0.0.1:1234/v1"
+    openai_api_key: str = ""
     default_model: str = "hy-mt1.5:1.8b"
     vlm_model: str = "qwen3.5:4b"
     target_lang: str = "auto"
+    translation_style: str = "default"           # "default" | "academic" | "casual" | custom text
+    glossary: Dict[str, str] = field(default_factory=dict)
     cpu_only: bool = False
     vlm_mode: bool = False
     auto_pin: bool = True
     overlay_on_snip: bool = False
-    theme: str = "light"       # "light" | "dark"
+    theme: str = "light"                         # "light" | "dark"
     font_size: int = 14
     opacity: float = 0.96
     subtitle_interval_ms: int = 450
@@ -90,11 +102,11 @@ class AppConfig:
     subtitle_opacity: float = 0.88
     subtitle_bilingual: bool = False
     subtitle_context: bool = True
-    subtitle_theme: str = "cinema"  # "cinema" | "paper"
-    asr_model: str = "base"         # "base" | "small" | "large-v3-turbo"
-    asr_language: str = "auto"      # "auto" | "en" | "ja" | "ko" | "zh"
-    asr_device: str = "auto"        # "auto" or exact WASAPI loopback device name
-    asr_models_dir: str = ""        # Optional custom local faster-whisper cache directory
+    subtitle_theme: str = "cinema"               # "cinema" | "paper"
+    asr_model: str = "base"                      # "base" | "small" | "large-v3-turbo"
+    asr_language: str = "auto"                   # "auto" | "en" | "ja" | "ko" | "zh"
+    asr_device: str = "auto"                     # "auto" or exact WASAPI loopback device name
+    asr_models_dir: str = ""                     # Optional custom local faster-whisper cache directory
     keep_alive: str = "10m"
     auto_copy_translation: bool = False
     hotkeys: Dict[str, str] = field(
@@ -119,6 +131,8 @@ class AppConfig:
             for key, val in raw.items():
                 if key == "hotkeys" and isinstance(val, dict):
                     cfg.hotkeys.update(val)
+                elif key == "glossary" and isinstance(val, dict):
+                    cfg.glossary = {str(k): str(v) for k, v in val.items() if str(k).strip()}
                 elif hasattr(cfg, key):
                     setattr(cfg, key, val)
             return cfg
