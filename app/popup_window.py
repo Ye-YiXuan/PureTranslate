@@ -30,8 +30,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .config import AppConfig, BUILTIN_PRESETS, TARGET_LANGUAGES, TRANSLATION_STYLES
-from .i18n import tr
+from .config import (
+    AppConfig,
+    BUILTIN_PRESETS,
+    TARGET_LANGUAGES,
+    infer_model_style,
+    list_all_styles,
+)
+from .i18n import resolve_ui_language, tr
 
 
 SHADOW_MARGIN = 16
@@ -428,6 +434,7 @@ class TranslationPopup(QWidget):
     settings_changed = Signal()
     unload_vram_requested = Signal(object)
     benchmark_requested = Signal()
+    history_requested = Signal()
     open_config_requested = Signal()
     close_all_requested = Signal()
     pin_changed = Signal(object, bool)
@@ -450,6 +457,8 @@ class TranslationPopup(QWidget):
         self._last_pil_image: Optional[Image.Image] = None
         self._source_text = ""
         self._translation_text = ""
+        self._active_model_id = config.default_model
+        self._model_outputs: dict[str, str] = {}
         self._status_summary = "就绪"
         self._is_loading = False
         self._side_mode: Optional[str] = None  # None | "text" | "image"
@@ -610,6 +619,30 @@ class TranslationPopup(QWidget):
         self._hover_pill.adjustSize()
         self._hover_pill.hide()
 
+        # --- Floating Hover-Only Bottom Pill (Model + Scenario + Multi-Model Compare Tabs) ---
+        self._bottom_pill = QFrame(self.card)
+        self._bottom_pill.setObjectName("HoverPill")
+        bp_lay = QHBoxLayout(self._bottom_pill)
+        bp_lay.setContentsMargins(4, 2, 4, 2)
+        bp_lay.setSpacing(2)
+        self._bottom_pill_lay = bp_lay
+
+        self._btn_model_pill = QPushButton(f"{self._config.default_model} ▾")
+        self._btn_model_pill.setObjectName("PillBtn")
+        self._btn_model_pill.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_model_pill.clicked.connect(self._open_model_picker)
+        bp_lay.addWidget(self._btn_model_pill)
+
+        self._btn_style_pill = QPushButton("▾")
+        self._btn_style_pill.setObjectName("PillBtn")
+        self._btn_style_pill.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_style_pill.clicked.connect(self._open_style_picker)
+        bp_lay.addWidget(self._btn_style_pill)
+
+        self._compare_tab_btns: List[QPushButton] = []
+        self._bottom_pill.adjustSize()
+        self._bottom_pill.hide()
+
         # --- Transient Toast ---
         self._toast = QLabel("", self.card)
         self._toast.setObjectName("Toast")
@@ -655,6 +688,60 @@ class TranslationPopup(QWidget):
     def _t(self, key: str, **kwargs) -> str:
         return tr(key, self._config.ui_language, **kwargs)
 
+    @property
+    def source_text(self) -> str:
+        return self._source_text
+
+    @property
+    def active_model_id(self) -> str:
+        return self._active_model_id
+
+    def set_active_model(self, model_id: str) -> None:
+        self._active_model_id = model_id
+        self._refresh_bottom_pill()
+
+    def _style_display_label(self) -> str:
+        lang = resolve_ui_language(self._config.ui_language)
+        for key, lbl in list_all_styles(self._config.custom_styles, lang):
+            if key == self._config.translation_style:
+                return lbl
+        return self._config.translation_style
+
+    def _refresh_bottom_pill(self) -> None:
+        self._btn_model_pill.setText(f"{self._active_model_id} ▾")
+        self._btn_style_pill.setText(f"{self._style_display_label()} ▾")
+
+        # Rebuild instant multi-model compare tabs when >= 2 models have outputs on this card
+        for btn in self._compare_tab_btns:
+            self._bottom_pill_lay.removeWidget(btn)
+            btn.deleteLater()
+        self._compare_tab_btns.clear()
+
+        if len(self._model_outputs) >= 2:
+            for mid in self._model_outputs.keys():
+                b = QPushButton(mid)
+                b.setObjectName("PillBtn")
+                b.setCheckable(True)
+                b.setChecked(mid == self._active_model_id)
+                b.setCursor(Qt.CursorShape.PointingHandCursor)
+                b.clicked.connect(lambda _, m=mid: self._switch_cached_model_view(m))
+                self._bottom_pill_lay.addWidget(b)
+                self._compare_tab_btns.append(b)
+
+        self._bottom_pill.adjustSize()
+        self._position_overlays()
+
+    def _switch_cached_model_view(self, model_id: str) -> None:
+        cached = self._model_outputs.get(model_id)
+        if cached is None:
+            return
+        self._active_model_id = model_id
+        self._translation_text = cached
+        self._is_loading = False
+        self._render_main_text()
+        self.adjust_size_to_content()
+        self._refresh_bottom_pill()
+
     def _retranslate_widgets(self) -> None:
         self._btn_tab_text.setText(self._t("btn_source"))
         self._btn_tab_img.setText(self._t("btn_image"))
@@ -663,6 +750,7 @@ class TranslationPopup(QWidget):
         self._src_edit.setPlaceholderText(self._t("src_placeholder"))
         self._btn_copy.setText(self._t("btn_copy"))
         self._btn_compare.setText(self._t("btn_compare"))
+        self._refresh_bottom_pill()
 
     def apply_appearance(self) -> None:
         self.card.setStyleSheet(_build_qss(self._config.theme, self._font_family, self._config.font_size))
@@ -724,11 +812,20 @@ class TranslationPopup(QWidget):
         self._render_main_text()
         self.adjust_size_to_content()
 
-    def finalize_translation(self) -> None:
+    def reset_compare_cache(self) -> None:
+        self._model_outputs.clear()
+        self._active_model_id = self._config.default_model
+        self._refresh_bottom_pill()
+
+    def finalize_translation(self, model_id: Optional[str] = None) -> None:
         if self._translation_text:
             self._translation_text = clean_model_output(self._translation_text)
+            mid = model_id or self._active_model_id or self._config.default_model
+            self._active_model_id = mid
+            self._model_outputs[mid] = self._translation_text
             self._render_main_text()
             self.adjust_size_to_content()
+            self._refresh_bottom_pill()
 
     def set_status(self, text: str) -> None:
         self._status_summary = text
@@ -910,6 +1007,11 @@ class TranslationPopup(QWidget):
         self._hover_pill.resize(pw, ph)
         self._hover_pill.move(max(6, cw - pw - 8), 6)
 
+        bw = min(max(80, cw - 16), self._bottom_pill.sizeHint().width())
+        bh = self._bottom_pill.sizeHint().height()
+        self._bottom_pill.resize(bw, bh)
+        self._bottom_pill.move(8, max(6, ch - bh - 6))
+
         tw = self._toast.sizeHint().width()
         th = self._toast.sizeHint().height()
         self._toast.resize(tw, th)
@@ -983,11 +1085,14 @@ class TranslationPopup(QWidget):
         self._position_overlays()
         self._hover_pill.show()
         self._hover_pill.raise_()
+        self._bottom_pill.show()
+        self._bottom_pill.raise_()
         super().enterEvent(event)
 
     def leaveEvent(self, event) -> None:
         if not self.rect().contains(self.mapFromGlobal(self.cursor().pos())):
             self._hover_pill.hide()
+            self._bottom_pill.hide()
             self.setCursor(Qt.CursorShape.ArrowCursor)
         super().leaveEvent(event)
 
@@ -1155,32 +1260,15 @@ class TranslationPopup(QWidget):
 
         menu.addSeparator()
 
-        # Switch model (instant re-translate)
+        # Switch model (raw model IDs, preserves compare tabs on card!)
         m_menu = menu.addMenu(self._t("ctx_models"))
         m_menu.setStyleSheet(qss)
-        m_group = QActionGroup(m_menu)
-        m_group.setExclusive(True)
-        installed_set = set(self._installed_models)
-        added = set()
-        for preset in BUILTIN_PRESETS:
-            if installed_set and preset.id not in installed_set:
-                continue
-            act = QAction(preset.label, m_menu)
-            act.setCheckable(True)
-            act.setChecked(preset.id == self._config.default_model)
-            act.triggered.connect(lambda checked, mid=preset.id: self._select_model(mid))
-            m_group.addAction(act)
-            m_menu.addAction(act)
-            added.add(preset.id)
-        for mid in self._installed_models:
-            if mid in added or "embed" in mid.lower():
-                continue
-            act = QAction(mid, m_menu)
-            act.setCheckable(True)
-            act.setChecked(mid == self._config.default_model)
-            act.triggered.connect(lambda checked, m=mid: self._select_model(m))
-            m_group.addAction(act)
-            m_menu.addAction(act)
+        self._populate_models_menu(m_menu)
+
+        # Scenario / Style submenu (never auto-switches model!)
+        s_menu = menu.addMenu(self._t("ctx_styles"))
+        s_menu.setStyleSheet(qss)
+        self._populate_styles_menu(s_menu)
 
         l_menu = menu.addMenu(self._t("ctx_langs"))
         l_menu.setStyleSheet(qss)
@@ -1245,6 +1333,10 @@ class TranslationPopup(QWidget):
         act_bench.triggered.connect(self.benchmark_requested.emit)
         menu.addAction(act_bench)
 
+        act_hist = QAction(self._t("ctx_history"), menu)
+        act_hist.triggered.connect(self.history_requested.emit)
+        menu.addAction(act_hist)
+
         act_cfg_open = QAction(self._t("ctx_edit_cfg"), menu)
         act_cfg_open.triggered.connect(self.open_config_requested.emit)
         menu.addAction(act_cfg_open)
@@ -1259,11 +1351,78 @@ class TranslationPopup(QWidget):
 
         menu.exec(global_pos)
 
+    def _populate_models_menu(self, m_menu: QMenu) -> None:
+        m_group = QActionGroup(m_menu)
+        m_group.setExclusive(True)
+        installed_set = set(self._installed_models)
+        added = set()
+        for preset in BUILTIN_PRESETS:
+            if installed_set and preset.id not in installed_set:
+                continue
+            act = QAction(preset.id, m_menu)
+            act.setCheckable(True)
+            act.setChecked(preset.id == self._config.default_model)
+            act.triggered.connect(lambda checked, mid=preset.id: self._select_model(mid))
+            m_group.addAction(act)
+            m_menu.addAction(act)
+            added.add(preset.id)
+        for mid in self._installed_models:
+            if mid in added or "embed" in mid.lower():
+                continue
+            act = QAction(mid, m_menu)
+            act.setCheckable(True)
+            act.setChecked(mid == self._config.default_model)
+            act.triggered.connect(lambda checked, m=mid: self._select_model(m))
+            m_group.addAction(act)
+            m_menu.addAction(act)
+
+    def _populate_styles_menu(self, s_menu: QMenu) -> None:
+        # Never auto-switch models: show gentle info line if current model is dedicated MT
+        if infer_model_style(self._config.default_model) in ("hymt", "translategemma"):
+            note = QAction(self._t("style_dedicated_hint"), s_menu)
+            note.setEnabled(False)
+            s_menu.addAction(note)
+            s_menu.addSeparator()
+
+        s_group = QActionGroup(s_menu)
+        s_group.setExclusive(True)
+        lang = resolve_ui_language(self._config.ui_language)
+        for key, label in list_all_styles(self._config.custom_styles, lang):
+            act = QAction(label, s_menu)
+            act.setCheckable(True)
+            act.setChecked(key == self._config.translation_style)
+            act.triggered.connect(lambda checked, k=key: self._select_style(k))
+            s_group.addAction(act)
+            s_menu.addAction(act)
+
+    def _open_model_picker(self) -> None:
+        menu = QMenu(self)
+        menu.setStyleSheet(_menu_qss(self._config.theme, self._font_family))
+        self._populate_models_menu(menu)
+        menu.exec(self._btn_model_pill.mapToGlobal(QPoint(0, self._btn_model_pill.height() + 4)))
+
+    def _open_style_picker(self) -> None:
+        menu = QMenu(self)
+        menu.setStyleSheet(_menu_qss(self._config.theme, self._font_family))
+        self._populate_styles_menu(menu)
+        menu.exec(self._btn_style_pill.mapToGlobal(QPoint(0, self._btn_style_pill.height() + 4)))
+
+    def _select_style(self, style_key: str) -> None:
+        self._config.translation_style = style_key
+        self._config.save()
+        self.settings_changed.emit()
+        self._refresh_bottom_pill()
+        self._trigger_retranslate()
     def _select_model(self, model_id: str) -> None:
         self._config.default_model = model_id
         self._config.save()
+        self._active_model_id = model_id
         self.settings_changed.emit()
-        self._trigger_retranslate()
+        self._refresh_bottom_pill()
+        if model_id in self._model_outputs:
+            self._switch_cached_model_view(model_id)
+        else:
+            self._trigger_retranslate()
 
     def _select_lang(self, lang_code: str) -> None:
         self._config.target_lang = lang_code

@@ -11,7 +11,7 @@ from typing import Callable, Dict, Generator, List, Optional, Tuple
 import httpx
 from PIL import Image
 
-from .config import infer_model_style
+from .config import infer_model_style, resolve_style_prompt
 
 
 _HAN_RE = re.compile(r"[\u4e00-\u9fff]")
@@ -81,6 +81,7 @@ def build_prompt(
     context_lines: Optional[List[str]] = None,
     glossary: Optional[Dict[str, str]] = None,
     translation_style: str = "default",
+    custom_styles: Optional[Dict[str, str]] = None,
 ) -> Tuple[Optional[str], str]:
     """Return (system_prompt, user_prompt) optimized for the chosen model family."""
     src_code, tgt_code = resolve_language_pair(text, target_lang)
@@ -133,7 +134,7 @@ def build_prompt(
 
     # Generic LLM (Qwen3.5, Gemma4, OpenAI-compatible LM Studio / llama.cpp / vLLM)
     extra_parts: List[str] = []
-    style_hint = STYLE_INSTRUCTIONS.get(translation_style, translation_style if translation_style != "default" else "")
+    style_hint = resolve_style_prompt(translation_style, custom_styles)
     if style_hint:
         extra_parts.append(style_hint)
     if terms:
@@ -280,6 +281,7 @@ class OllamaTranslator:
         context_lines: Optional[List[str]] = None,
         glossary: Optional[Dict[str, str]] = None,
         translation_style: str = "default",
+        custom_styles: Optional[Dict[str, str]] = None,
     ) -> Generator[Tuple[str, Optional[StreamMetrics]], None, None]:
         sys_prompt, user_prompt = build_prompt(
             text,
@@ -288,6 +290,7 @@ class OllamaTranslator:
             context_lines=context_lines,
             glossary=glossary,
             translation_style=translation_style,
+            custom_styles=custom_styles,
         )
         messages = []
         if sys_prompt:

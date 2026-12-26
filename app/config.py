@@ -7,59 +7,23 @@ from typing import Dict, List
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = PROJECT_ROOT / "config.json"
+PRIVATE_DATA_DIR = PROJECT_ROOT / ".puretranslate"
+HISTORY_PATH = PRIVATE_DATA_DIR / "history.json"
 
 
 @dataclass
 class ModelPreset:
     id: str
-    label: str
-    short_label: str
     style: str  # "hymt" | "translategemma" | "llm"
     supports_vision: bool = False
-    note: str = ""
 
 
 BUILTIN_PRESETS: List[ModelPreset] = [
-    ModelPreset(
-        id="hy-mt1.5:1.8b",
-        label="HY-MT1.5 1.8B (极速专用翻译)",
-        short_label="HY-MT 1.8B",
-        style="hymt",
-        supports_vision=False,
-        note="腾讯混元 1.8B 专用翻译，约 1.1GB，极快且原生支持术语干预与上下文",
-    ),
-    ModelPreset(
-        id="translategemma:4b",
-        label="TranslateGemma 4B (Google 精准翻译)",
-        short_label="Gemma 4B",
-        style="translategemma",
-        supports_vision=False,
-        note="Google 55 语种专用翻译模型，约 2.5GB，译文自然准确",
-    ),
-    ModelPreset(
-        id="qwen3.5:4b",
-        label="Qwen3.5 4B (通用/看图直译)",
-        short_label="Qwen3.5 4B",
-        style="llm",
-        supports_vision=True,
-        note="约 3.4GB，已关闭思考模式，支持图文直译",
-    ),
-    ModelPreset(
-        id="huihui_ai/qwen3.5-abliterated:9b",
-        label="Qwen3.5 9B (高质量长文)",
-        short_label="Qwen3.5 9B",
-        style="llm",
-        supports_vision=True,
-        note="约 6.6GB，适合显存空闲时的长难句/学术翻译",
-    ),
-    ModelPreset(
-        id="gemma4:e4b",
-        label="Gemma4 E4B (多模态备用)",
-        short_label="Gemma4 E4B",
-        style="llm",
-        supports_vision=True,
-        note="约 9.6GB，显存充足时可用",
-    ),
+    ModelPreset(id="hy-mt1.5:1.8b", style="hymt", supports_vision=False),
+    ModelPreset(id="translategemma:4b", style="translategemma", supports_vision=False),
+    ModelPreset(id="qwen3.5:4b", style="llm", supports_vision=True),
+    ModelPreset(id="huihui_ai/qwen3.5-abliterated:9b", style="llm", supports_vision=True),
+    ModelPreset(id="gemma4:e4b", style="llm", supports_vision=True),
 ]
 
 
@@ -72,11 +36,31 @@ TARGET_LANGUAGES = [
 ]
 
 
-TRANSLATION_STYLES = [
-    ("default", "默认自然"),
-    ("academic", "学术论文（保留关键英文术语）"),
-    ("casual", "影视/游戏口语自然"),
-]
+BUILTIN_STYLES: Dict[str, Dict[str, str]] = {
+    "default": {
+        "zh": "默认直译",
+        "en": "Default",
+        "prompt": "",
+    },
+    "academic": {
+        "zh": "学术论文",
+        "en": "Academic",
+        "prompt": "保持学术论文严谨风格，关键专业术语首次出现时在中文后括号保留英文原词。",
+    },
+    "tech": {
+        "zh": "技术文档",
+        "en": "Tech / Code",
+        "prompt": "保持技术文档简洁干练风格，代码、参数名、API、CLI 命令与专有名词保留英文原样。",
+    },
+    "casual": {
+        "zh": "影视/游戏口语",
+        "en": "Game / Casual",
+        "prompt": "译成自然、干脆、有画面感的中文口语与游戏/影视台词风格，彻底去除翻译腔。",
+    },
+}
+
+
+HISTORY_LIMIT_OPTIONS = [50, 100, 500, 1000]
 
 
 @dataclass
@@ -88,8 +72,10 @@ class AppConfig:
     default_model: str = "hy-mt1.5:1.8b"
     vlm_model: str = "qwen3.5:4b"
     target_lang: str = "auto"
-    translation_style: str = "default"           # "default" | "academic" | "casual" | custom text
+    translation_style: str = "default"           # built-in key or key in custom_styles
+    custom_styles: Dict[str, str] = field(default_factory=dict)  # {"医学文献": "译文遵循临床医学规范..."}
     glossary: Dict[str, str] = field(default_factory=dict)
+    history_limit: int = 100                     # 50 | 100 | 500 | 1000
     cpu_only: bool = False
     vlm_mode: bool = False
     auto_pin: bool = True
@@ -117,6 +103,7 @@ class AppConfig:
             "clipboard_translate": "Alt+E",
             "realtime_subtitle": "Alt+R",
             "audio_subtitle": "Alt+A",
+            "history": "Alt+H",
         }
     )
 
@@ -134,6 +121,8 @@ class AppConfig:
                     cfg.hotkeys.update(val)
                 elif key == "glossary" and isinstance(val, dict):
                     cfg.glossary = {str(k): str(v) for k, v in val.items() if str(k).strip()}
+                elif key == "custom_styles" and isinstance(val, dict):
+                    cfg.custom_styles = {str(k): str(v) for k, v in val.items() if str(k).strip()}
                 elif hasattr(cfg, key):
                     setattr(cfg, key, val)
             return cfg
@@ -154,3 +143,21 @@ def infer_model_style(model_id: str) -> str:
     if "translategemma" in lower:
         return "translategemma"
     return "llm"
+
+
+def resolve_style_prompt(style_key: str, custom_styles: Dict[str, str] | None = None) -> str:
+    if custom_styles and style_key in custom_styles:
+        return custom_styles[style_key].strip()
+    if style_key in BUILTIN_STYLES:
+        return BUILTIN_STYLES[style_key]["prompt"]
+    return style_key if style_key != "default" else ""
+
+
+def list_all_styles(custom_styles: Dict[str, str] | None, ui_lang: str = "zh") -> List[tuple[str, str]]:
+    """Return [(style_key, display_label), ...] combining built-in and user custom styles."""
+    lang_col = "zh" if ui_lang == "zh" else "en"
+    out = [(k, meta[lang_col]) for k, meta in BUILTIN_STYLES.items()]
+    for name in (custom_styles or {}).keys():
+        if name not in BUILTIN_STYLES:
+            out.append((name, name))
+    return out

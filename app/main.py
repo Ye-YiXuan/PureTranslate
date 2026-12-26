@@ -13,6 +13,8 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from .audio_subtitle import AudioSubtitleWindow
 from .benchmark_dialog import BenchmarkDialog
 from .config import AppConfig, CONFIG_PATH
+from .history_dialog import HistoryDialog
+from .history_store import HistoryEntry, HistoryStore
 from .hotkeys import WinHotkeyFilter
 from .i18n import tr
 from .local_bridge import LocalOCRBridgeServer
@@ -52,6 +54,7 @@ class ScreenTranslatorController(QObject):
         super().__init__()
         self.app = app
         self.config = AppConfig.load()
+        self.history = HistoryStore(limit=self.config.history_limit)
         self.ocr = LocalOCREngine()
         self.ocr_bridge = LocalOCRBridgeServer(self.ocr)
         self.ocr_bridge.start()
@@ -71,6 +74,7 @@ class ScreenTranslatorController(QObject):
         self._subtitle_win: Optional[SubtitleOverlayWindow] = None
         self._audio_sub_win: Optional[AudioSubtitleWindow] = None
         self._benchmark_win: Optional[BenchmarkDialog] = None
+        self._history_win: Optional[HistoryDialog] = None
 
         self._mode = "translate"  # "translate" | "ocr_only" | "subtitle"
         self._req_counter = 0
@@ -91,6 +95,7 @@ class ScreenTranslatorController(QObject):
         popup.retranslate_image_requested.connect(self._on_retranslate_image)
         popup.unload_vram_requested.connect(self._on_unload_vram)
         popup.benchmark_requested.connect(self.open_benchmark)
+        popup.history_requested.connect(self.open_history)
         popup.open_config_requested.connect(self.open_config_file)
         popup.close_all_requested.connect(self.close_all_popups)
         popup.settings_changed.connect(self._sync_all_popups_settings)
@@ -184,6 +189,10 @@ class ScreenTranslatorController(QObject):
         act_bench.triggered.connect(self.open_benchmark)
         menu.addAction(act_bench)
 
+        act_hist = QAction(self._t("menu_history", hk=hk.get("history", "Alt+H")), menu)
+        act_hist.triggered.connect(self.open_history)
+        menu.addAction(act_hist)
+
         act_cfg = QAction(self._t("menu_open_config"), menu)
         act_cfg.triggered.connect(self.open_config_file)
         menu.addAction(act_cfg)
@@ -224,6 +233,8 @@ class ScreenTranslatorController(QObject):
             self._audio_sub_win.apply_appearance()
         if self._benchmark_win is not None:
             self._benchmark_win.retranslate_ui()
+        if self._history_win is not None:
+            self._history_win.retranslate_ui()
 
     def _on_tray_activated(self, reason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
@@ -247,6 +258,23 @@ class ScreenTranslatorController(QObject):
             )
         self._benchmark_win.open_centered(self._installed_models)
 
+    def open_history(self) -> None:
+        if self._history_win is None:
+            self._history_win = HistoryDialog(self.config, self.history)
+            self._history_win.reopen_entry_requested.connect(self._on_reopen_history_entry)
+        self._history_win.open_centered()
+
+    def _on_reopen_history_entry(self, entry: HistoryEntry) -> None:
+        popup = self._acquire_popup_for_new_capture(auto_pin=True)
+        popup.reset_compare_cache()
+        popup.set_snip_image(None)
+        popup.set_source_text(entry.source, show_panel=False)
+        popup.set_active_model(entry.model or self.config.default_model)
+        popup.set_translation_text(entry.translation)
+        popup.finalize_translation(entry.model or self.config.default_model)
+        popup.set_status(f"{entry.timestamp} · {entry.model}")
+        popup.show_for_rect(None)
+
     def open_config_file(self) -> None:
         if not CONFIG_PATH.exists():
             self.config.save()
@@ -259,6 +287,7 @@ class ScreenTranslatorController(QObject):
         fresh = AppConfig.load()
         for field_name in fresh.__dataclass_fields__:
             setattr(self.config, field_name, getattr(fresh, field_name))
+        self.history.set_limit(self.config.history_limit)
         self.translator.update_endpoints(
             backend=self.config.backend,
             ollama_url=self.config.ollama_url,
@@ -326,6 +355,10 @@ class ScreenTranslatorController(QObject):
             self.hotkey_filter.register(
                 self.config.hotkeys.get("audio_subtitle", "Alt+A"),
                 self.start_audio_subtitle,
+            ),
+            self.hotkey_filter.register(
+                self.config.hotkeys.get("history", "Alt+H"),
+                self.open_history,
             ),
         ]
         failed = [msg for ok, msg in results if not ok]
@@ -443,6 +476,7 @@ class ScreenTranslatorController(QObject):
     def translate_clipboard(self) -> None:
         text = (QGuiApplication.clipboard().text() or "").strip()
         popup = self._acquire_popup_for_new_capture(auto_pin=self.config.auto_pin)
+        popup.reset_compare_cache()
         popup.set_snip_image(None)
         if not text:
             popup.show_for_rect(None)
@@ -467,6 +501,7 @@ class ScreenTranslatorController(QObject):
             return
 
         popup = self._acquire_popup_for_new_capture(auto_pin=self.config.auto_pin)
+        popup.reset_compare_cache()
         popup.set_snip_image(image)
         popup.clear_translation()
         popup.set_source_text("", show_panel=(self._mode == "ocr_only"))
@@ -564,6 +599,7 @@ class ScreenTranslatorController(QObject):
                 should_cancel=lambda: self._is_stale(req_id),
                 glossary=self.config.glossary,
                 translation_style=self.config.translation_style,
+                custom_styles=self.config.custom_styles,
             ):
                 if self._is_stale(req_id):
                     return
@@ -621,11 +657,21 @@ class ScreenTranslatorController(QObject):
         popup = self._popup_for_req(req_id)
         if popup is None:
             return
-        popup.finalize_translation()
-        if self.config.auto_copy_translation:
-            txt = popup.translation_text.strip()
-            if txt:
-                QGuiApplication.clipboard().setText(txt)
+        model_used = self.config.default_model
+        popup.finalize_translation(model_used)
+        txt = popup.translation_text.strip()
+        if txt:
+            self.history.add(
+                source=popup.source_text,
+                translation=txt,
+                model=model_used,
+                style=self.config.translation_style,
+                kind="vlm" if self.config.vlm_mode else ("snip" if ocr_ms > 0 else "clipboard"),
+            )
+            if self._history_win is not None and self._history_win.isVisible():
+                self._history_win.refresh_list()
+        if self.config.auto_copy_translation and txt:
+            QGuiApplication.clipboard().setText(txt)
         parts = [self.config.default_model]
         if ocr_ms > 0:
             parts.append(f"OCR {ocr_ms:.0f}ms")

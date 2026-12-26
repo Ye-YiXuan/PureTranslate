@@ -5,7 +5,7 @@
 **PureRef 风格的 100% 本地离线翻译工具（Windows 桌面端 + Chrome/Edge 扩展）**
 零订阅 · 零额度限制 · 零冗余边框
 
-[![Version](https://img.shields.io/badge/version-v0.3.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate)
+[![Version](https://img.shields.io/badge/version-v0.4.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate)
 [![License](https://img.shields.io/badge/license-MIT-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge-38bdf8?style=flat-square)](#)
 
@@ -29,6 +29,8 @@
   - **`Alt + A` 系统音频实时听译**：Windows 原生 WASAPI 回环监听（免虚拟声卡，自动探测 SteelSeries Sonar 等多声道播放设备）→ 本地 `faster-whisper`（纯 CPU `int8`，零显存占用）→ `HY-MT1.5` 带前文语境流式译出，完美适配 YouTube / 直播 / 无字幕视频。
   - **`Alt + R` 固定区域 OCR 追字幕**：像素帧差门控 + 逐词生长防抖 + 文本去重，适合无配音游戏与硬字幕。
 - **沉浸式随滚双语浏览器插件（MV3）**：基于 `IntersectionObserver`（向下预译 2.2 屏）+ `MutationObserver`（支持无限滚动 SPA），内置 `declarativeNetRequest` 自动解决本地 Ollama 403 跨域问题，无需改系统环境变量。
+- **模型与场景完全自选 + 同卡多模型对比**：全部使用模型原始名称方便辨别，鼠标悬停卡片底栏即可一键切模型与翻译场景（内置默认/学术/技术/口语，支持在 `config.json` 的 `custom_styles` 自定义），**绝不背着你自动换模型**；同张卡片换模型重译会保留多模型对比标签，随时秒切对照。
+- **本地私密翻译历史（`Alt + H`）**：翻译记录静默保存在已被 `.gitignore` 忽略的隐藏目录 `.puretranslate/history.json` 中（绝不会误传 GitHub），支持关键词检索、一键重开为卡片，并可自由切换保留条数（**50 / 100 / 500 / 1000 条**）。
 - **多后端与深度自定义**：同时支持 **Ollama** 与通用 **OpenAI 兼容接口（LM Studio / llama.cpp / vLLM）**，支持在 `config.json` 中配置**自定义术语表（适配 HY-MT1.5 原生术语干预模板）**与翻译风格，托盘右键可一键打开配置与热重载；浏览器扩展弹窗支持自定义 Ollama 地址与网站划词黑名单。
 - **内置翻译速度测速（Benchmark）**：桌面端托盘、卡片右键、浏览器扩展弹窗以及命令行 `benchmark.py` 均支持一键测速，实时统计 **OCR 耗时、首字延迟（TTFT）、总耗时与 `tok/s`**，并支持一键复制 Markdown 报告。
 - **中英双语界面（`i18n`）**：桌面端托盘、浮窗、字幕条与浏览器扩展自动跟随系统语言切换 **简体中文 / English**，也可在托盘右键随时切换。
@@ -49,18 +51,18 @@
 
 ---
 
-## 真机实测性能
+## 速度参考
 
-测试平台：**Intel Core i7-14700KF + NVIDIA RTX 5070 Ti (16 GB)**，使用内置 `benchmark.py` 热启动实测（两句英文技术段落 → 中文）：
+使用内置 `benchmark.py` 在常规桌面环境下的热启动参考耗时（两句英文技术段落 → 中文；不同设备表现会有差异，可运行 `benchmark.py` 测试本机实际速度）：
 
-| 组件 / 模型 | 体积 | 运行设备 | 首字延迟 (TTFT) | 总耗时 | 生成速度 |
+| 组件 / 模型 | 体积 | 运行方式 | 首字延迟 (TTFT) | 总耗时 | 生成速度 |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`translategemma:4b`** | 2.5 GB | RTX 5070 Ti (GPU) | **61 ms** | **0.20 s** | **199.4 tok/s** |
-| **`qwen3.5:4b`** (`think: false`) | 3.4 GB | RTX 5070 Ti (GPU) | **69 ms** | **0.23 s** | **178.7 tok/s** |
-| **`hy-mt1.5:1.8b`**（默认推荐） | 1.1 GB | RTX 5070 Ti (GPU) | **50 ms** | **0.32 s** | **109.1 tok/s** |
-| **`hy-mt1.5:1.8b`**（纯 CPU 模式） | 1.1 GB | i7-14700KF（零显存） | **91 ms** | **0.83 s** | **36.8 tok/s** |
-| **`RapidOCR` (`PP-OCRv6`)** | ~18 MB | CPU（8 线程） | — | **0.55–0.95 s** | 零显存 |
-| **`faster-whisper-base`** | ~145 MB | CPU（`int8` 8 线程） | — | **0.71 s** *（4秒语音）* | 零显存 |
+| **`translategemma:4b`** | 2.5 GB | 独立显卡（GPU） | ~60 ms | ~0.20 s | ~199 tok/s |
+| **`qwen3.5:4b`** (`think: false`) | 3.4 GB | 独立显卡（GPU） | ~70 ms | ~0.23 s | ~178 tok/s |
+| **`hy-mt1.5:1.8b`**（默认推荐） | 1.1 GB | 独立显卡（GPU） | ~50 ms | ~0.32 s | ~109 tok/s |
+| **`hy-mt1.5:1.8b`**（纯 CPU 模式） | 1.1 GB | 桌面 CPU（零显存） | ~90 ms | ~0.83 s | ~37 tok/s |
+| **`RapidOCR` (`PP-OCRv6`)** | ~18 MB | CPU（8 线程） | — | ~0.55–0.95 s | 零显存 |
+| **`faster-whisper-base`** | ~145 MB | CPU（`int8` 8 线程） | — | ~0.71 s *（4秒语音）* | 零显存 |
 
 ---
 
@@ -85,7 +87,7 @@ cd PureTranslate
 - 测速命令（可选）：`.venv\Scripts\python.exe benchmark.py --cpu` 或直接在托盘右键点「⚡ 翻译速度测速」
 
 ### 2. 安装浏览器扩展（Chrome / Edge / Brave 通用）
-> **免 Git 懒人安装**：可直接从 [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) 页面下载 `PureTranslate-extension-v0.3.0.zip` 解压加载，无需克隆仓库。
+> **免 Git 懒人安装**：可直接从 [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) 页面下载 `PureTranslate-extension-v0.4.0.zip` 解压加载，无需克隆仓库。
 
 1. 浏览器地址栏打开 `chrome://extensions/`（Edge 打开 `edge://extensions/`）。
 2. 开启右上角 **「开发者模式」**。
@@ -105,6 +107,7 @@ cd PureTranslate
 | `Alt + R` | 固定区域 OCR 实时追字幕（适合无配音文字游戏 / 硬字幕） |
 | `Alt + W` | 框选纯 OCR 提取文字并自动复制到剪贴板 |
 | `Alt + E` | 直接翻译当前剪贴板内容 |
+| `Alt + H` | 打开本地私密翻译历史（支持 50 / 100 / 500 / 1000 条上限与搜索） |
 
 ### 悬浮卡片手势
 | 手势 | 效果 |

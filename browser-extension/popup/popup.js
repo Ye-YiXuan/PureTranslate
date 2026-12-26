@@ -1,5 +1,6 @@
 const statusLine = document.getElementById('statusLine');
 const modelSelect = document.getElementById('modelSelect');
+const styleSelect = document.getElementById('styleSelect');
 const langSelect = document.getElementById('langSelect');
 const themeSelect = document.getElementById('themeSelect');
 const ollamaUrlInput = document.getElementById('ollamaUrlInput');
@@ -110,6 +111,7 @@ async function init() {
     modelSelect.value = settings.model;
   }
 
+  styleSelect.value = settings.translationStyle || 'default';
   langSelect.value = settings.targetLang || 'auto';
   themeSelect.value = settings.theme || 'light';
   ollamaUrlInput.value = settings.ollamaUrl || 'http://127.0.0.1:11434';
@@ -129,6 +131,10 @@ async function init() {
 
 modelSelect.addEventListener('change', async () => {
   await savePatch({ model: modelSelect.value });
+});
+
+styleSelect.addEventListener('change', async () => {
+  await savePatch({ translationStyle: styleSelect.value });
 });
 
 langSelect.addEventListener('change', async () => {

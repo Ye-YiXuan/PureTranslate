@@ -781,7 +781,7 @@ class SubtitleOverlayWindow(QWidget):
         for preset in BUILTIN_PRESETS:
             if installed_set and preset.id not in installed_set:
                 continue
-            a = QAction(preset.label, m_menu)
+            a = QAction(preset.id, m_menu)
             a.setCheckable(True)
             a.setChecked(preset.id == self._config.default_model)
             a.triggered.connect(lambda _, mid=preset.id: self._set_cfg("default_model", mid))

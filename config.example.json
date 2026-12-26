@@ -7,7 +7,9 @@
   "vlm_model": "qwen3.5:4b",
   "target_lang": "auto",
   "translation_style": "default",
+  "custom_styles": {},
   "glossary": {},
+  "history_limit": 100,
   "cpu_only": false,
   "vlm_mode": false,
   "auto_pin": true,
@@ -33,6 +35,7 @@
     "snip_ocr": "Alt+W",
     "clipboard_translate": "Alt+E",
     "realtime_subtitle": "Alt+R",
-    "audio_subtitle": "Alt+A"
+    "audio_subtitle": "Alt+A",
+    "history": "Alt+H"
   }
 }

@@ -7,8 +7,9 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Local user config & downloaded models (keep config.example.json tracked)
+# Local user config, private history & downloaded models (keep config.example.json tracked)
 config.json
+.puretranslate/
 models/
 *.gguf
 *.onnx
@@ -16,6 +17,7 @@ models/
 
 # Logs & OS junk
 *.log
+*.lnk
 logs/
 .DS_Store
 Thumbs.db

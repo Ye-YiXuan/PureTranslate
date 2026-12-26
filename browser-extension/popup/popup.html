@@ -12,7 +12,7 @@
       <div class="brand">
         <span class="badge">译</span>
         <div>
-          <div class="title">PureTranslate <small>v0.3.0</small></div>
+          <div class="title">PureTranslate <small>v0.4.0</small></div>
           <div class="sub" id="statusLine">正在检测本机 Ollama…</div>
         </div>
       </div>
@@ -31,6 +31,16 @@
       <label class="field">
         <span>本地模型</span>
         <select id="modelSelect"></select>
+      </label>
+
+      <label class="field">
+        <span>翻译场景</span>
+        <select id="styleSelect">
+          <option value="default">默认直译</option>
+          <option value="academic">学术论文（保留英文术语）</option>
+          <option value="tech">技术文档 / 代码</option>
+          <option value="casual">影视 / 游戏口语</option>
+        </select>
       </label>
 
       <label class="field">

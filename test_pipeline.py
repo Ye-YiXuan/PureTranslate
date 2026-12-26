@@ -307,6 +307,35 @@ def test_audio_subtitle() -> None:
     win._fit_size()
     assert win.width() >= 700
     win.close()
+    # Verify custom_styles + per-card multi-model comparison tabs + hidden history store
+    import tempfile
+    from pathlib import Path
+    from app.history_dialog import HistoryDialog
+    from app.history_store import HistoryStore
+
+    sys_custom, _ = build_prompt(
+        "Hello world",
+        "qwen3.5:4b",
+        "zh",
+        translation_style="科幻",
+        custom_styles={"科幻": "使用硬科幻中文译制腔风格。"},
+    )
+    assert sys_custom and "硬科幻中文译制腔" in sys_custom
+
+    with tempfile.TemporaryDirectory() as td:
+        hpath = Path(td) / ".puretranslate" / "history.json"
+        hs = HistoryStore(path=hpath, limit=50)
+        for i in range(60):
+            hs.add(f"src {i}", f"tgt {i}", "hy-mt1.5:1.8b", "default")
+        assert hs.count() == 50, f"Expected cap 50, got {hs.count()}"
+        assert len(hs.list_entries("src 59")) == 1
+        hs.set_limit(100)
+        hs.add("extra", "额外", "qwen3.5:4b", "academic")
+        assert hs.count() == 51
+        hd = HistoryDialog(cfg, hs)
+        hd.refresh_list()
+        hd.close()
+
     # Verify i18n zh/en switching
     from app.i18n import tr as i18n_tr
     assert i18n_tr("btn_copy", "zh") == "复制"

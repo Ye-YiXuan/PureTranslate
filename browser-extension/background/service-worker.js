@@ -4,6 +4,7 @@ const DEFAULT_SETTINGS = {
   model: 'hy-mt1.5:1.8b',
   vlmModel: 'qwen3.5:4b',
   targetLang: 'auto',
+  translationStyle: 'default',
   cpuOnly: false,
   instantSelect: false,
   theme: 'light',
@@ -11,6 +12,13 @@ const DEFAULT_SETTINGS = {
   opacity: 0.96,
   keepAlive: '10m',
   disabledHosts: [],
+};
+
+const STYLE_PROMPTS = {
+  default: '',
+  academic: '保持学术论文严谨风格，关键专业术语首次出现时在中文后括号保留英文原词。',
+  tech: '保持技术文档简洁干练风格，代码、参数名、API、CLI 命令与专有名词保留英文原样。',
+  casual: '译成自然、干脆、有画面感的中文口语与游戏/影视台词风格，彻底去除翻译腔。',
 };
 
 const LANG_INFO = {
@@ -48,7 +56,7 @@ function detectSourceLang(text) {
   return 'en';
 }
 
-function buildMessages(text, modelId, targetLang) {
+function buildMessages(text, modelId, targetLang, translationStyle = 'default') {
   const srcCode = detectSourceLang(text);
   const tgtCode = targetLang === 'auto' ? (srcCode === 'zh' ? 'en' : 'zh') : targetLang;
   const src = LANG_INFO[srcCode] || LANG_INFO.en;
@@ -73,6 +81,7 @@ function buildMessages(text, modelId, targetLang) {
     return { style, messages: [{ role: 'user', content: prompt }] };
   }
 
+  const extra = STYLE_PROMPTS[translationStyle] || '';
   return {
     style,
     messages: [
@@ -80,7 +89,8 @@ function buildMessages(text, modelId, targetLang) {
         role: 'system',
         content:
           `你是一名专业精准的翻译引擎。请将用户输入准确自然地翻译为${tgt.zh}（${tgt.en}）。` +
-          '严格要求：只输出最终译文，保留专有名词/代码标识符/数字格式，不要任何解释、前言或引号。',
+          '严格要求：只输出最终译文，保留专有名词/代码标识符/数字格式，不要任何解释、前言或引号。' +
+          (extra ? `\n${extra}` : ''),
       },
       { role: 'user', content: text },
     ],
@@ -226,6 +236,7 @@ chrome.runtime.onConnect.addListener((port) => {
       const settings = await getSettings();
       const modelId = msg.model || settings.model;
       const targetLang = msg.targetLang || settings.targetLang;
+      const translationStyle = msg.translationStyle || settings.translationStyle || 'default';
       const cpuOnly = typeof msg.cpuOnly === 'boolean' ? msg.cpuOnly : settings.cpuOnly;
 
       const safePost = (data) => {
@@ -238,7 +249,7 @@ chrome.runtime.onConnect.addListener((port) => {
 
       try {
         if (msg.type === 'TRANSLATE_TEXT') {
-          const { style, messages } = buildMessages(msg.text, modelId, targetLang);
+          const { style, messages } = buildMessages(msg.text, modelId, targetLang, translationStyle);
           const payload = {
             model: modelId,
             messages,
@@ -270,7 +281,7 @@ chrome.runtime.onConnect.addListener((port) => {
             safePost({ type: 'OCR_DONE', text: ocrText, ocrMs });
 
             if (ocrText) {
-              const { style, messages } = buildMessages(ocrText, modelId, targetLang);
+              const { style, messages } = buildMessages(ocrText, modelId, targetLang, translationStyle);
               const payload = {
                 model: modelId,
                 messages,

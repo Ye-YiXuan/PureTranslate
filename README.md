@@ -5,7 +5,7 @@
 **PureRef-inspired, 100% local & offline translator for Windows Desktop + Chrome/Edge.**
 Zero subscriptions. Zero API limits. Zero visual clutter.
 
-[![Version](https://img.shields.io/badge/version-v0.3.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate)
+[![Version](https://img.shields.io/badge/version-v0.4.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate)
 [![License](https://img.shields.io/badge/license-MIT-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge-38bdf8?style=flat-square)](#)
 
@@ -26,6 +26,8 @@ Most screen translators feel like bulky forms; most browser translators lock spe
   - **`Alt + A` System Audio Live Subtitles**: Windows WASAPI loopback (no virtual cable needed, auto-detects multi-channel devices like SteelSeries Sonar) → local `faster-whisper` (CPU `int8`, zero VRAM) → contextual `HY-MT1.5` streaming subtitles.
   - **`Alt + R` Fixed-Region OCR Subtitles**: Frame-diff gated + progressive-caption debounced OCR for unvoiced games and hardcoded subtitles.
 - **Immersive Chrome / Edge MV3 Extension**: Scroll-ahead (`2.2×` viewport lookahead) bilingual page translation, selection PureRef floating cards, and in-page screenshot capture — connects directly to local Ollama with built-in CORS handling (no env vars required).
+- **Model & Scenario Freedom + Same-Card Comparison**: Hover any card to pick raw model IDs and scenarios (`Default` / `Academic` / `Tech` / `Casual` / custom prompts in `config.json`) without ever silently auto-switching your model; switching models on a card preserves prior outputs as instant comparison tabs.
+- **Private Local History (`Alt + H`)**: Automatically saves history to a gitignored hidden folder (`.puretranslate/history.json`, never pushed to GitHub) with searchable UI, reopen-as-card, and configurable capacity (`50` / `100` / `500` / `1000` entries).
 - **OpenAI-Compatible Backends & Custom Glossary**: Works seamlessly with **Ollama**, **LM Studio**, **llama.cpp**, or **vLLM** (`backend: "openai"` in `config.json`), supports custom terminology glossaries (using HY-MT1.5's native terminology intervention prompt) and style presets (`academic` / `casual`), plus one-click config reload from the tray.
 - **Built-In Speed Benchmark**: Measure OCR latency, TTFT, total latency, and `tok/s` right from the desktop tray (`⚡ Benchmark`), browser extension popup, or CLI (`benchmark.py`) — with one-click Markdown report copy.
 - **Bilingual UI (`i18n`)**: Automatically adapts desktop menus, cards, subtitles, and browser extension UI to **English or Simplified Chinese** based on system locale (with instant switcher in the tray menu).
@@ -46,18 +48,18 @@ Most screen translators feel like bulky forms; most browser translators lock spe
 
 ---
 
-## Real-World Performance Benchmark
+## Reference Performance
 
-Measured on **Intel Core i7-14700KF + NVIDIA RTX 5070 Ti (16 GB)** via `benchmark.py` (warm inference, 2-sentence English technical paragraph → Chinese):
+Reference timings measured via `benchmark.py` (warm inference, 2-sentence English technical paragraph → Chinese; actual speed varies by hardware — run `python benchmark.py` to test on your own machine):
 
 | Component / Model | Size | Device | TTFT | Total Time | Speed |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`translategemma:4b`** | 2.5 GB | RTX 5070 Ti (GPU) | **61 ms** | **0.20 s** | **199.4 tok/s** |
-| **`qwen3.5:4b`** (`think: false`) | 3.4 GB | RTX 5070 Ti (GPU) | **69 ms** | **0.23 s** | **178.7 tok/s** |
-| **`hy-mt1.5:1.8b`** (Default) | 1.1 GB | RTX 5070 Ti (GPU) | **50 ms** | **0.32 s** | **109.1 tok/s** |
-| **`hy-mt1.5:1.8b`** (Pure CPU Mode) | 1.1 GB | i7-14700KF (0 VRAM) | **91 ms** | **0.83 s** | **36.8 tok/s** |
-| **`RapidOCR` (`PP-OCRv6`)** | ~18 MB | CPU (8 threads) | — | **0.55–0.95 s** | Zero VRAM |
-| **`faster-whisper-base`** | ~145 MB | CPU (`int8`, 8 threads) | — | **0.71 s** *(4s audio)* | Zero VRAM |
+| **`translategemma:4b`** | 2.5 GB | Consumer GPU (16 GB) | ~60 ms | ~0.20 s | ~199 tok/s |
+| **`qwen3.5:4b`** (`think: false`) | 3.4 GB | Consumer GPU (16 GB) | ~70 ms | ~0.23 s | ~178 tok/s |
+| **`hy-mt1.5:1.8b`** (Default) | 1.1 GB | Consumer GPU (16 GB) | ~50 ms | ~0.32 s | ~109 tok/s |
+| **`hy-mt1.5:1.8b`** (Pure CPU Mode) | 1.1 GB | Desktop CPU (0 VRAM) | ~90 ms | ~0.83 s | ~37 tok/s |
+| **`RapidOCR` (`PP-OCRv6`)** | ~18 MB | CPU (8 threads) | — | ~0.55–0.95 s | Zero VRAM |
+| **`faster-whisper-base`** | ~145 MB | CPU (`int8`, 8 threads) | — | ~0.71 s *(4s audio)* | Zero VRAM |
 
 ---
 
@@ -81,7 +83,7 @@ Launch silently to the system tray:
 - Run a quick speed benchmark anytime via the tray menu (`⚡ 翻译速度测速`) or CLI: `.venv\Scripts\python.exe benchmark.py --cpu`.
 
 ### 2. Load the Browser Extension (Chrome / Edge / Brave)
-> **No Git needed**: Download `PureTranslate-extension-v0.3.0.zip` directly from the [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) page and unzip it, or use the `browser-extension/` directory from this repo.
+> **No Git needed**: Download `PureTranslate-extension-v0.4.0.zip` directly from the [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) page and unzip it, or use the `browser-extension/` directory from this repo.
 
 1. Open `chrome://extensions/` (or `edge://extensions/`).
 2. Enable **Developer mode** (top right).
@@ -101,6 +103,7 @@ Launch silently to the system tray:
 | `Alt + R` | Fixed-region OCR live subtitles (for games / hardcoded text) |
 | `Alt + W` | Snip OCR only & copy to clipboard |
 | `Alt + E` | Translate clipboard text |
+| `Alt + H` | Open private local translation history (`.puretranslate/history.json`) |
 
 ### Floating Card Gestures
 | Gesture | Action |

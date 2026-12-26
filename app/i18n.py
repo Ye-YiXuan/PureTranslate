@@ -38,6 +38,13 @@ _STRINGS: Dict[str, Dict[str, str]] = {
     "menu_close_all": {"zh": "关闭所有已固定卡片", "en": "Close All Pinned Cards"},
     "menu_refresh_models": {"zh": "刷新本地模型列表", "en": "Refresh Local Models"},
     "menu_benchmark": {"zh": "⚡ 翻译速度测速 (Benchmark)", "en": "⚡ Speed Benchmark"},
+    "menu_history": {"zh": "📜 翻译历史 ({hk})", "en": "📜 Translation History ({hk})"},
+    "ctx_history": {"zh": "📜 翻译历史", "en": "📜 Translation History"},
+    "ctx_styles": {"zh": "翻译场景（风格）", "en": "Scenario / Style"},
+    "style_dedicated_hint": {
+        "zh": "ⓘ 当前为纯直译专用模型，风格微调建议手动改选通用模型",
+        "en": "ⓘ Dedicated MT model ignores style prompts; switch model manually if needed",
+    },
     "menu_open_config": {"zh": "打开配置文件 (config.json)", "en": "Open Config (config.json)"},
     "menu_reload_config": {"zh": "热重载配置文件", "en": "Reload Config"},
     "menu_free_vram": {"zh": "释放 Ollama 显存", "en": "Unload Ollama VRAM"},

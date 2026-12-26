@@ -482,6 +482,8 @@
     let currentTranslation = '';
     let currentSource = sourceText;
     let currentImage = imageBase64;
+    let activeModelId = settings.model;
+    const modelOutputs = new Map();
     let statusSummary = settings.model;
     let activePort = null;
 
@@ -536,6 +538,14 @@
     }
 
     function runStream(overrideModel = null, overrideLang = null) {
+      const targetModel = overrideModel || settings.model;
+      activeModelId = targetModel;
+      if (overrideModel && !overrideLang && modelOutputs.has(overrideModel)) {
+        currentTranslation = modelOutputs.get(overrideModel);
+        setEditorialContent(body, currentTranslation, false);
+        showToast(overrideModel);
+        return;
+      }
       if (activePort) {
         try {
           activePort.disconnect();
@@ -562,9 +572,11 @@
           requestAnimationFrame(keepInBounds);
         } else if (msg.type === 'DONE') {
           currentTranslation = cleanTranslation(currentTranslation);
+          const doneModel = msg.model || activeModelId;
+          modelOutputs.set(doneModel, currentTranslation);
           setEditorialContent(body, currentTranslation, false);
           const m = msg.metrics || {};
-          const parts = [msg.model || settings.model];
+          const parts = [doneModel];
           if (msg.ocrMs) parts.push(`OCR ${msg.ocrMs}ms`);
           if (m.totalMs) parts.push(`${(m.totalMs / 1000).toFixed(2)}s`);
           parts.push(msg.cpuOnly ? '纯CPU' : 'GPU');
