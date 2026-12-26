@@ -35,6 +35,11 @@ _BOILERPLATE_PREFIX_RE = re.compile(
 _ZH_BOILERPLATE_PREFIX_RE = re.compile(
     r"^(?:请)?将以下[^\n]{0,60}翻译(?:为|成)[^\n:：]{1,30}[:：]\s*\n+",
 )
+_ZOTERO_FOLLOWS_RE = re.compile(
+    r"(?:text\s+is\s+as\s+follows|as\s+follows|原文如下|文本如下)[:：]?\s*\U0001F524\s*(.*?)\s*\U0001F524",
+    re.IGNORECASE | re.DOTALL,
+)
+_ZOTERO_PAIR_RE = re.compile(r"\U0001F524\s*(.*?)\s*\U0001F524", re.DOTALL)
 _PLACEHOLDER_RE = re.compile(r"\{v\d+\}")
 
 
@@ -61,8 +66,15 @@ def _infer_target_lang(system_text: str, user_text: str, explicit: str, default_
 
 
 def _strip_translation_wrapper(text: str) -> str:
-    """Unwrap common 'Translate the following text into X:' wrappers from external clients."""
+    """Unwrap common 'Translate the following text into X:' or Translate-for-Zotero 🔤...🔤 wrappers."""
     s = text.strip()
+    m = _ZOTERO_FOLLOWS_RE.search(s)
+    if m and m.group(1).strip():
+        return m.group(1).strip()
+    if s.count("\U0001F524") == 2:
+        m2 = _ZOTERO_PAIR_RE.search(s)
+        if m2 and m2.group(1).strip():
+            return m2.group(1).strip()
     s2 = _BOILERPLATE_PREFIX_RE.sub("", s, count=1)
     if s2 != s:
         return s2.strip()

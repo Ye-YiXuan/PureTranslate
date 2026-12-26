@@ -382,6 +382,25 @@ def test_openai_gateway_and_zotero() -> None:
     assert mid == "hy-mt1.5:1.8b" and tgt == "zh"
     assert st == "__gateway_placeholder__" and "{v0}" in (cstyles or {}).get(st, "")
 
+    # Verify Translate-for-Zotero exact 4-emoji default prompt extraction
+    src_z, _, tgt_z, _, _ = _parse_openai_translation_request(
+        {
+            "model": "auto",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": (
+                        "As an academic expert, translate from en to zh-CN of the academic text enclosed in \U0001F524. "
+                        "It is crucial to maintain accuracy. The text is as follows: \U0001F524 Deep residual learning. "
+                        "\U0001F524 Please provide the translated result without any additional explanation and remove \U0001F524."
+                    ),
+                }
+            ],
+        },
+        cfg,
+    )
+    assert src_z == "Deep residual learning." and tgt_z == "zh", (src_z, tgt_z)
+
     # 2. Verify live HTTP /v1/models and /v1/chat/completions (non-streaming + SSE streaming)
     class _DummyTranslator:
         def list_models(self, timeout=3.0):
