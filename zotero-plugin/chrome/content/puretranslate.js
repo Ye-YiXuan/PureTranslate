@@ -27,7 +27,7 @@
     theme: "light",
     cpuOnly: false,
     fontSize: 14,
-    opacity: 0.97,
+    opacity: 0.98,
     autoPopup: false,
     keepAlive: "10m",
   };
@@ -805,14 +805,12 @@
       try {
         if (isOpenAIGatewayUrl(base)) {
           const endpoint = base.endsWith("/v1") ? `${base}/models` : `${base}/v1/models`;
-          const r = await this.win.fetch(endpoint);
-          if (!r.ok) return [];
-          const d = await r.json();
+          const xhr = await Zotero.HTTP.request("GET", endpoint, { timeout: 4000 });
+          const d = JSON.parse(xhr.responseText || "{}");
           return (d.data || []).map((m) => m.id).filter((id) => id && !EMBED_RE.test(id));
         }
-        const r = await this.win.fetch(`${base}/api/tags`);
-        if (!r.ok) return [];
-        const d = await r.json();
+        const xhr = await Zotero.HTTP.request("GET", `${base}/api/tags`, { timeout: 4000 });
+        const d = JSON.parse(xhr.responseText || "{}");
         return (d.models || []).map((m) => m.name).filter((n) => n && !EMBED_RE.test(n));
       } catch (_) {
         return [];
@@ -824,96 +822,63 @@
       const t0 = Date.now();
       let ttft = 0;
       let tokens = 0;
+      const useGateway = isOpenAIGatewayUrl(base);
 
-      if (isOpenAIGatewayUrl(base)) {
-        const endpoint = base.endsWith("/v1")
+      let endpoint = "";
+      let payload = null;
+      if (useGateway) {
+        endpoint = base.endsWith("/v1")
           ? `${base}/chat/completions`
           : `${base}/v1/chat/completions`;
-        const resp = await this.win.fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model,
-            stream: true,
-            target_lang: targetLang,
-            puretranslate_style: style,
-            cpu_only: cpuOnly,
-            messages: [{ role: "user", content: text }],
-          }),
-          signal,
-        });
-        if (!resp.ok) {
-          const errText = await resp.text();
-          throw new Error(`HTTP ${resp.status}: ${errText.slice(0, 160)}`);
-        }
-        const reader = resp.body.getReader();
-        const decoder = new this.win.TextDecoder("utf-8");
-        let buf = "";
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buf += decoder.decode(value, { stream: true });
-          const lines = buf.split("\n");
-          buf = lines.pop() || "";
-          for (const rawLine of lines) {
-            const line = rawLine.trim();
-            if (!line.startsWith("data:")) continue;
-            const payload = line.slice(5).trim();
-            if (payload === "[DONE]") continue;
-            try {
-              const obj = JSON.parse(payload);
-              const delta = obj.choices && obj.choices[0] && obj.choices[0].delta;
-              const content = delta && delta.content;
-              if (content) {
-                if (!ttft) ttft = Date.now() - t0;
-                tokens += 1;
-                onChunk(content);
-              }
-            } catch (_) {}
-          }
-        }
-        return { ttft, total: Date.now() - t0, tokens };
+        payload = {
+          model,
+          stream: true,
+          target_lang: targetLang,
+          puretranslate_style: style,
+          cpu_only: cpuOnly,
+          messages: [{ role: "user", content: text }],
+        };
+      } else {
+        endpoint = `${base}/api/chat`;
+        const { family, messages } = buildMessages(text, model, targetLang, style);
+        const options =
+          family === "hymt"
+            ? { temperature: 0.3, top_k: 20, top_p: 0.6, repeat_penalty: 1.05 }
+            : { temperature: 0.1, top_p: 0.9 };
+        if (cpuOnly) options.num_gpu = 0;
+        payload = {
+          model,
+          messages,
+          stream: true,
+          keep_alive: keepAlive || "10m",
+          options,
+        };
+        if (family === "llm") payload.think = false;
       }
 
-      // Direct local Ollama /api/chat streaming
-      const { family, messages } = buildMessages(text, model, targetLang, style);
-      const options =
-        family === "hymt"
-          ? { temperature: 0.3, top_k: 20, top_p: 0.6, repeat_penalty: 1.05 }
-          : { temperature: 0.1, top_p: 0.9 };
-      if (cpuOnly) options.num_gpu = 0;
+      let processedOffset = 0;
+      let lineBuf = "";
+      let activeXhr = null;
+      let aborted = false;
 
-      const body = {
-        model,
-        messages,
-        stream: true,
-        keep_alive: keepAlive || "10m",
-        options,
-      };
-      if (family === "llm") body.think = false;
-
-      const resp = await this.win.fetch(`${base}/api/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal,
-      });
-      if (!resp.ok) {
-        const errText = await resp.text();
-        throw new Error(`Ollama HTTP ${resp.status}: ${errText.slice(0, 160)}`);
-      }
-      const reader = resp.body.getReader();
-      const decoder = new this.win.TextDecoder("utf-8");
-      let buf = "";
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split("\n");
-        buf = lines.pop() || "";
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line) continue;
+      const parseLine = (rawLine) => {
+        const line = rawLine.trim();
+        if (!line) return;
+        if (useGateway) {
+          if (!line.startsWith("data:")) return;
+          const data = line.slice(5).trim();
+          if (data === "[DONE]") return;
+          try {
+            const obj = JSON.parse(data);
+            const delta = obj.choices && obj.choices[0] && obj.choices[0].delta;
+            const content = delta && delta.content;
+            if (content) {
+              if (!ttft) ttft = Date.now() - t0;
+              tokens += 1;
+              onChunk(content);
+            }
+          } catch (_) {}
+        } else {
           try {
             const obj = JSON.parse(line);
             const content = obj.message && obj.message.content;
@@ -927,8 +892,83 @@
             }
           } catch (_) {}
         }
+      };
+
+      const drainResponse = (respText, flushAll) => {
+        if (!respText || respText.length <= processedOffset) return;
+        const chunk = respText.slice(processedOffset);
+        processedOffset = respText.length;
+        lineBuf += chunk;
+        const lines = lineBuf.split("\n");
+        lineBuf = flushAll ? "" : lines.pop() || "";
+        for (const l of lines) {
+          parseLine(l);
+        }
+        if (flushAll && lineBuf) {
+          parseLine(lineBuf);
+          lineBuf = "";
+        }
+      };
+
+      const onAbort = () => {
+        aborted = true;
+        if (activeXhr) {
+          try {
+            activeXhr.abort();
+          } catch (_) {}
+        }
+      };
+      if (signal) {
+        if (signal.aborted) {
+          const e = new Error("Aborted");
+          e.name = "AbortError";
+          throw e;
+        }
+        signal.addEventListener("abort", onAbort, { once: true });
       }
-      return { ttft, total: Date.now() - t0, tokens };
+
+      try {
+        const xhr = await Zotero.HTTP.request("POST", endpoint, {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          timeout: 120000,
+          responseType: "text",
+          requestObserver: (req) => {
+            activeXhr = req;
+            try {
+              req.overrideMimeType("text/plain; charset=utf-8");
+            } catch (_) {}
+            req.addEventListener("progress", () => {
+              if (aborted) return;
+              try {
+                drainResponse(req.responseText || "", false);
+              } catch (_) {}
+            });
+          },
+        });
+        if (!aborted) {
+          drainResponse(xhr.responseText || "", true);
+        }
+        return { ttft, total: Date.now() - t0, tokens };
+      } catch (err) {
+        if (aborted) {
+          const e = new Error("Aborted");
+          e.name = "AbortError";
+          throw e;
+        }
+        const status = err && err.status;
+        const detail =
+          (err && err.xmlhttp && err.xmlhttp.responseText && err.xmlhttp.responseText.slice(0, 160)) ||
+          (err && err.message) ||
+          String(err);
+        throw new Error(status ? `HTTP ${status}: ${detail}` : detail);
+      } finally {
+        if (signal) {
+          try {
+            signal.removeEventListener("abort", onAbort);
+          } catch (_) {}
+        }
+      }
     }
 
     openCard(sourceText, anchorPos) {
@@ -1558,6 +1598,18 @@
       menu.appendChild(item);
     }
 
+    _clampMenuPosition(menu, x, y) {
+      const winW = this.win.innerWidth || 1280;
+      const winH = this.win.innerHeight || 800;
+      const rect = menu.getBoundingClientRect();
+      const mw = rect.width || 220;
+      const mh = rect.height || 240;
+      const left = Math.max(8, Math.min(winW - mw - 10, x));
+      const top = y + mh > winH - 12 ? Math.max(8, y - mh - 6) : Math.max(8, y);
+      menu.style.left = `${left}px`;
+      menu.style.top = `${top}px`;
+    }
+
     _openModelMenu(x, y) {
       const menu = this._createMenu(x, y);
       menu.appendChild(this.ctrl.el("div", "ptz-menu-section", t("选择本地模型（保留对比标签）", "Local Models (Compare Tabs)")));
@@ -1583,6 +1635,7 @@
         this.ctrl.manager.refreshModels(this.ctrl);
         this.showToast(t("已刷新模型列表", "Model list refreshed"));
       });
+      this._clampMenuPosition(menu, x, y);
     }
 
     _openStyleMenu(x, y) {
@@ -1596,6 +1649,7 @@
           this.translate(this.activeModel, key);
         });
       }
+      this._clampMenuPosition(menu, x, y);
     }
 
     _openContextMenu(x, y) {
@@ -1658,6 +1712,7 @@
       if (this.ctrl.cards.length > 1) {
         this._addMenuItem(menu, t("关闭全部卡片", "Close All Cards"), false, () => this.ctrl.closeAllCards());
       }
+      this._clampMenuPosition(menu, x, y);
     }
 
     destroy() {
