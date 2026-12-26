@@ -448,7 +448,8 @@ def test_openai_gateway_and_zotero() -> None:
     zman = json.loads((zdir / "manifest.json").read_text("utf-8"))
     assert zman["manifest_version"] == 2
     assert zman["applications"]["zotero"]["strict_min_version"] == "7.0"
-    assert zman["applications"]["zotero"]["strict_max_version"] == "10.*"
+    assert zman["applications"]["zotero"]["strict_max_version"] == "11.*"
+    assert zman["applications"]["zotero"].get("update_url", "").startswith("https://")
     for sz, rel in zman["icons"].items():
         p = zdir / rel
         assert p.exists() and Image.open(p).size == (int(sz), int(sz))

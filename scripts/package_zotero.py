@@ -66,6 +66,8 @@ def build_zotero_xpi() -> Path:
             rel = path.relative_to(ZOTERO_DIR)
             if any(part.startswith("_") or part.startswith(".") for part in rel.parts):
                 continue
+            if rel.as_posix() == "update.json":
+                continue
             zf.write(path, arcname=rel.as_posix())
 
     print(f"Packaged: {out_xpi} ({out_xpi.stat().st_size / 1024:.1f} KB)")
