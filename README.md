@@ -20,7 +20,7 @@ English | [简体中文](README.zh-CN.md)
 Most screen translators feel like bulky forms; most browser translators lock speed behind cloud subscriptions. **PureTranslate** brings **PureRef's borderless, gesture-first minimalism** together with **local lightweight models** across your desktop and browser:
 
 - **PureRef-Style Borderless Cards**: No permanent title bars, dropdowns, or chrome. Content-fit auto-sizing from a compact single-word pill (`140×74`) to a breathable editorial paragraph (`560px`).
-- **Editorial CJK/Latin Typography**: Follows W3C CLREQ guidelines — `174%` line-height, clean paragraph spacing, automatic CJK-Latin micro-spacing, and low-glare warm paper / PureRef charcoal themes.
+- **Customizable Editorial Typography & 5 Themes (Desktop + Browser + Zotero)**: Built-in live **Appearance & Typography Studio** across all three clients — pair separate **Latin/digit & CJK fonts** (auto-detects installed fonts on Windows with smart cross-platform fallback, never requiring any single font), tune **font size, line height, letter spacing, paragraph gap, max card width, opacity, and CJK-Latin auto-spacing (Pangu)** with 5 themes (`Warm Paper`, `Pure White`, `Warm Sepia`, `PureRef Dark`, `Midnight Black`).
 - **Zero-Squish Source Comparison**: Hold **`Space`** for Lightroom-style in-place original preview, click **`对照`** to expand a horizontal side-by-side split pane, or spawn an independent **PureRef image sticker** (zoomable/draggable).
 - **Dual Real-Time Subtitle Engines**:
   - **`Alt + A` System Audio Live Subtitles**: Windows WASAPI loopback (no virtual cable needed, auto-detects multi-channel devices like SteelSeries Sonar) → local `faster-whisper` (CPU `int8`, zero VRAM) → contextual `HY-MT1.5` streaming subtitles.

@@ -34,6 +34,7 @@ from .config import (
     AppConfig,
     BUILTIN_PRESETS,
     TARGET_LANGUAGES,
+    THEME_PRESETS,
     infer_model_style,
     list_all_styles,
 )
@@ -47,13 +48,40 @@ _CJK_TO_LATIN = re.compile(rf"([{_CJK_RANGE}])([A-Za-z0-9@\$%])")
 _LATIN_TO_CJK = re.compile(rf"([A-Za-z0-9%])([{_CJK_RANGE}])")
 
 
-def pick_editorial_font() -> str:
-    """Prefer HarmonyOS Sans SC on Windows if installed, fallback cleanly."""
+def pick_editorial_font(preferred: str = "auto") -> str:
+    """Resolve user-selected font or smartly pick first installed high-readability CJK font."""
     families = set(QFontDatabase.families())
-    for name in ("HarmonyOS Sans SC", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei UI"):
+    pref = (preferred or "auto").strip()
+    if pref and pref.lower() != "auto":
+        return pref
+    for name in (
+        "HarmonyOS Sans SC",
+        "Noto Sans CJK SC",
+        "Noto Sans SC",
+        "Source Han Sans SC",
+        "PingFang SC",
+        "Microsoft YaHei UI",
+    ):
         if name in families:
             return name
     return "Microsoft YaHei UI"
+
+
+def build_font_stack(cjk_font: str = "auto", latin_font: str = "auto") -> str:
+    """Build a CSS font-family stack pairing optional Latin/digit font ahead of CJK + universal fallbacks."""
+    parts: List[str] = []
+    lat = (latin_font or "auto").strip()
+    if lat and lat.lower() != "auto":
+        parts.append(f"'{lat}'")
+    cjk = pick_editorial_font(cjk_font)
+    if cjk and f"'{cjk}'" not in parts:
+        parts.append(f"'{cjk}'")
+    for fb in ("Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Segoe UI"):
+        quoted = f"'{fb}'"
+        if quoted not in parts:
+            parts.append(quoted)
+    parts.append("sans-serif")
+    return ", ".join(parts)
 
 
 def pangu_spacing(text: str) -> str:
@@ -73,7 +101,7 @@ def pangu_spacing(text: str) -> str:
     return "\n".join(out)
 
 
-def clean_model_output(text: str) -> str:
+def clean_model_output(text: str, use_pangu: bool = True) -> str:
     """Trim redundant surrounding quotes/whitespace occasionally emitted by small LLMs."""
     s = text.strip()
     if len(s) >= 2 and ((s[0] == '"' and s[-1] == '"') or (s[0] == "“" and s[-1] == "”")):
@@ -81,28 +109,46 @@ def clean_model_output(text: str) -> str:
         if '"' not in inner and "“" not in inner:
             s = inner
     s = re.sub(r"\n{3,}", "\n\n", s)
-    return pangu_spacing(s)
+    return pangu_spacing(s) if use_pangu else s
 
 
-def build_editorial_html(text: str, font_family: str, font_size: int, color: str, muted: bool = False) -> str:
-    """Render readable HTML obeying CLREQ mixed CJK/Latin typography rules."""
-    display = pangu_spacing(text) if not muted else text
+def build_editorial_html(
+    text: str,
+    font_family: str,
+    font_size: int,
+    color: str,
+    muted: bool = False,
+    line_height: float = 1.74,
+    letter_spacing: float = 0.2,
+    paragraph_spacing: int = 11,
+    use_pangu: bool = True,
+) -> str:
+    """Render readable HTML obeying customizable CJK/Latin typography rules."""
+    display = pangu_spacing(text) if (not muted and use_pangu) else text
     paragraphs = [p.strip() for p in re.split(r"\n+", display) if p.strip()]
     if not paragraphs:
         paragraphs = [""]
 
-    line_height = "174%" if len(display) > 24 else "155%"
+    lh_pct = int(round(max(1.2, min(2.6, line_height)) * 100))
+    if len(display) <= 24 and "\n" not in display:
+        lh_pct = min(lh_pct, 155)
+    pgap = max(0, min(32, int(paragraph_spacing)))
+    ls = max(0.0, min(4.0, float(letter_spacing)))
+
     blocks = []
     for idx, para in enumerate(paragraphs):
-        mb = "0px" if idx == len(paragraphs) - 1 else "11px"
+        mb = "0px" if idx == len(paragraphs) - 1 else f"{pgap}px"
         escaped = html.escape(para)
         blocks.append(
-            f'<p style="margin:0 0 {mb} 0; line-height:{line_height};">{escaped}</p>'
+            f'<p style="margin:0 0 {mb} 0; line-height:{lh_pct}%;">{escaped}</p>'
         )
 
+    css_fonts = font_family if ("," in font_family or "'" in font_family) else (
+        f"'{font_family}', 'Microsoft YaHei UI', 'Segoe UI', sans-serif"
+    )
     return (
-        f'<div style="font-family:\'{font_family}\', \'Microsoft YaHei UI\', \'Segoe UI\', sans-serif; '
-        f'font-size:{font_size}px; color:{color}; letter-spacing:0.2px;">'
+        f'<div style="font-family:{css_fonts}; '
+        f'font-size:{font_size}px; color:{color}; letter-spacing:{ls:.1f}px;">'
         + "".join(blocks)
         + "</div>"
     )
@@ -125,21 +171,23 @@ def pil_to_qpixmap(img: Image.Image, max_w: int = 440, max_h: int = 380) -> QPix
 
 
 def _build_qss(theme: str, font_family: str, font_size: int) -> str:
-    if theme == "dark":
+    preset = THEME_PRESETS.get(theme, THEME_PRESETS["light"])
+    is_dark = preset["is_dark"] == "1"
+    if is_dark:
         return f"""
         QFrame#Card {{
-            background-color: rgba(31, 32, 35, 246);
-            border: 1px solid rgba(255, 255, 255, 24);
+            background-color: {preset["bg"]};
+            border: 1px solid {preset["border"]};
             border-radius: 12px;
         }}
         QTextBrowser#MainView {{
             background: transparent;
             border: none;
-            color: #e6e8ec;
+            color: {preset["text"]};
             selection-background-color: rgba(255, 255, 255, 48);
         }}
         QFrame#SidePane {{
-            background-color: rgba(255, 255, 255, 9);
+            background-color: {preset["side_bg"]};
             border-right: 1px solid rgba(255, 255, 255, 18);
             border-top-left-radius: 12px;
             border-bottom-left-radius: 12px;
@@ -147,7 +195,7 @@ def _build_qss(theme: str, font_family: str, font_size: int) -> str:
         QTextEdit#SrcEdit {{
             background: transparent;
             border: none;
-            color: #c5c9d1;
+            color: {preset["side_text"]};
             font-family: "{font_family}", "Microsoft YaHei UI", sans-serif;
             font-size: {max(12, font_size - 1)}px;
             selection-background-color: rgba(255, 255, 255, 45);
@@ -158,12 +206,12 @@ def _build_qss(theme: str, font_family: str, font_size: int) -> str:
             padding: 4px;
         }}
         QFrame#PeekOverlay {{
-            background-color: rgba(24, 25, 28, 250);
+            background-color: {preset["bg"]};
             border-radius: 11px;
         }}
         QLabel#PeekTag {{
             background: rgba(255, 255, 255, 22);
-            color: #e6e8ec;
+            color: {preset["text"]};
             border-radius: 5px;
             padding: 2px 7px;
             font-size: 11px;
@@ -213,29 +261,28 @@ def _build_qss(theme: str, font_family: str, font_size: int) -> str:
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
         """
 
-    # Warm Paper Light Theme (low-glare editorial aesthetic)
     return f"""
     QFrame#Card {{
-        background-color: rgba(250, 250, 248, 250);
-        border: 1px solid rgba(15, 23, 42, 24);
+        background-color: {preset["bg"]};
+        border: 1px solid {preset["border"]};
         border-radius: 12px;
     }}
     QTextBrowser#MainView {{
         background: transparent;
         border: none;
-        color: #24292f;
+        color: {preset["text"]};
         selection-background-color: rgba(15, 23, 42, 28);
     }}
     QFrame#SidePane {{
-        background-color: rgba(242, 244, 247, 235);
-        border-right: 1px solid rgba(15, 23, 42, 18);
+        background-color: {preset["side_bg"]};
+        border-right: 1px solid {preset["border"]};
         border-top-left-radius: 12px;
         border-bottom-left-radius: 12px;
     }}
     QTextEdit#SrcEdit {{
         background: transparent;
         border: none;
-        color: #4b5563;
+        color: {preset["side_text"]};
         font-family: "{font_family}", "Microsoft YaHei UI", sans-serif;
         font-size: {max(12, font_size - 1)}px;
         selection-background-color: rgba(15, 23, 42, 28);
@@ -246,12 +293,12 @@ def _build_qss(theme: str, font_family: str, font_size: int) -> str:
         padding: 4px;
     }}
     QFrame#PeekOverlay {{
-        background-color: rgba(250, 250, 248, 252);
+        background-color: {preset["bg"]};
         border-radius: 11px;
     }}
     QLabel#PeekTag {{
         background: rgba(15, 23, 42, 16);
-        color: #334155;
+        color: {preset["text"]};
         border-radius: 5px;
         padding: 2px 7px;
         font-size: 11px;
@@ -302,7 +349,8 @@ def _build_qss(theme: str, font_family: str, font_size: int) -> str:
 
 
 def _menu_qss(theme: str, font_family: str) -> str:
-    if theme == "dark":
+    preset = THEME_PRESETS.get(theme, THEME_PRESETS["light"])
+    if preset["is_dark"] == "1":
         return f"""
         QMenu {{
             background-color: #242529;
@@ -434,6 +482,7 @@ class TranslationPopup(QWidget):
     settings_changed = Signal()
     unload_vram_requested = Signal(object)
     benchmark_requested = Signal()
+    appearance_requested = Signal()
     history_requested = Signal()
     open_config_requested = Signal()
     close_all_requested = Signal()
@@ -449,7 +498,8 @@ class TranslationPopup(QWidget):
     def __init__(self, config: AppConfig, installed_models: Optional[List[str]] = None) -> None:
         super().__init__(None)
         self._config = config
-        self._font_family = pick_editorial_font()
+        self._font_family = pick_editorial_font(config.font_family)
+        self._font_stack = build_font_stack(config.font_family, config.latin_font_family)
         self._installed_models: List[str] = list(installed_models or [])
         self._pinned = config.auto_pin
         self._user_resized = False
@@ -681,9 +731,8 @@ class TranslationPopup(QWidget):
         self.apply_appearance()
 
     def _text_color(self, muted: bool) -> str:
-        if self._config.theme == "dark":
-            return "#8e949f" if muted else "#e6e8ec"
-        return "#94a3b8" if muted else "#24292f"
+        preset = THEME_PRESETS.get(self._config.theme, THEME_PRESETS["light"])
+        return preset["muted"] if muted else preset["text"]
 
     def _t(self, key: str, **kwargs) -> str:
         return tr(key, self._config.ui_language, **kwargs)
@@ -753,10 +802,13 @@ class TranslationPopup(QWidget):
         self._refresh_bottom_pill()
 
     def apply_appearance(self) -> None:
+        self._font_family = pick_editorial_font(self._config.font_family)
+        self._font_stack = build_font_stack(self._config.font_family, self._config.latin_font_family)
         self.card.setStyleSheet(_build_qss(self._config.theme, self._font_family, self._config.font_size))
         self.setWindowOpacity(max(0.45, min(1.0, self._config.opacity)))
-        if self._config.theme == "dark":
-            self._shadow.setColor(QColor(0, 0, 0, 100))
+        preset = THEME_PRESETS.get(self._config.theme, THEME_PRESETS["light"])
+        if preset["is_dark"] == "1":
+            self._shadow.setColor(QColor(0, 0, 0, 105))
         else:
             self._shadow.setColor(QColor(15, 23, 42, 42))
         self._retranslate_widgets()
@@ -808,7 +860,7 @@ class TranslationPopup(QWidget):
             self._translation_text = ""
             self._placeholder_text = text
         else:
-            self._translation_text = clean_model_output(text)
+            self._translation_text = clean_model_output(text, use_pangu=self._config.pangu_spacing)
         self._render_main_text()
         self.adjust_size_to_content()
 
@@ -819,7 +871,9 @@ class TranslationPopup(QWidget):
 
     def finalize_translation(self, model_id: Optional[str] = None) -> None:
         if self._translation_text:
-            self._translation_text = clean_model_output(self._translation_text)
+            self._translation_text = clean_model_output(
+                self._translation_text, use_pangu=self._config.pangu_spacing
+            )
             mid = model_id or self._active_model_id or self._config.default_model
             self._active_model_id = mid
             self._model_outputs[mid] = self._translation_text
@@ -850,10 +904,14 @@ class TranslationPopup(QWidget):
 
         html_doc = build_editorial_html(
             display,
-            font_family=self._font_family,
+            font_family=self._font_stack,
             font_size=self._config.font_size,
             color=self._text_color(muted),
             muted=muted,
+            line_height=self._config.line_height,
+            letter_spacing=self._config.letter_spacing,
+            paragraph_spacing=self._config.paragraph_spacing,
+            use_pangu=self._config.pangu_spacing,
         )
         self._main_view.setHtml(html_doc)
 
@@ -957,30 +1015,35 @@ class TranslationPopup(QWidget):
         doc.setHtml(
             build_editorial_html(
                 display,
-                font_family=self._font_family,
+                font_family=self._font_stack,
                 font_size=self._config.font_size,
                 color=self._text_color(muted),
                 muted=muted,
+                line_height=self._config.line_height,
+                letter_spacing=self._config.letter_spacing,
+                paragraph_spacing=self._config.paragraph_spacing,
+                use_pangu=self._config.pangu_spacing,
             )
         )
 
+        max_read_w = max(360, min(860, int(getattr(self._config, "max_card_width", self.MAX_READ_W))))
         ideal_w = int(doc.idealWidth()) + h_pad + 10
         snip_w = self._last_snip_rect.width() if self._last_snip_rect is not None else 0
 
-        # Optimal measure: tight for words, 32-38 CJK chars (~480-560px) for paragraphs
-        if ideal_w <= self.MAX_READ_W:
+        # Optimal measure: tight for words, customizable max width for paragraphs
+        if ideal_w <= max_read_w:
             if snip_w > 0 and len(display) > 22:
-                read_w = max(ideal_w, min(snip_w + 16, self.MAX_READ_W))
+                read_w = max(ideal_w, min(snip_w + 16, max_read_w))
                 read_w = min(read_w, ideal_w + 90)
             else:
                 read_w = ideal_w
         else:
             if len(display) < 120:
-                read_w = 460
+                read_w = min(460, max_read_w)
             else:
-                read_w = self.MAX_READ_W
+                read_w = max_read_w
 
-        read_w = max(self.MIN_CARD_W, min(read_w, self.MAX_READ_W))
+        read_w = max(self.MIN_CARD_W, min(read_w, max_read_w))
 
         doc.setTextWidth(max(80, read_w - h_pad - 6))
         content_h = int(doc.size().height()) + 6
@@ -1311,19 +1374,24 @@ class TranslationPopup(QWidget):
 
         opt_menu.addSeparator()
 
-        act_light = QAction(self._t("ctx_theme_light"), opt_menu)
-        act_light.setCheckable(True)
-        act_light.setChecked(self._config.theme == "light")
-        act_light.triggered.connect(lambda: self._set_theme("light"))
-        opt_menu.addAction(act_light)
+        lang_col = "zh" if resolve_ui_language(self._config.ui_language) == "zh" else "en"
+        for tkey, tmeta in THEME_PRESETS.items():
+            act_th = QAction(tmeta[lang_col], opt_menu)
+            act_th.setCheckable(True)
+            act_th.setChecked(self._config.theme == tkey)
+            act_th.triggered.connect(lambda _, k=tkey: self._set_theme(k))
+            opt_menu.addAction(act_th)
 
-        act_dark = QAction(self._t("ctx_theme_dark"), opt_menu)
-        act_dark.setCheckable(True)
-        act_dark.setChecked(self._config.theme == "dark")
-        act_dark.triggered.connect(lambda: self._set_theme("dark"))
-        opt_menu.addAction(act_dark)
+        opt_menu.addSeparator()
+        act_app = QAction(self._t("ctx_appearance"), opt_menu)
+        act_app.triggered.connect(self.appearance_requested.emit)
+        opt_menu.addAction(act_app)
 
         menu.addSeparator()
+
+        act_app_top = QAction(self._t("ctx_appearance"), menu)
+        act_app_top.triggered.connect(self.appearance_requested.emit)
+        menu.addAction(act_app_top)
 
         act_free = QAction(self._t("menu_free_vram"), menu)
         act_free.triggered.connect(lambda: self.unload_vram_requested.emit(self))

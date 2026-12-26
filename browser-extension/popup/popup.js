@@ -15,6 +15,20 @@ const btnBilingual = document.getElementById('btnBilingual');
 const btnBench = document.getElementById('btnBench');
 const btnClear = document.getElementById('btnClear');
 const btnFreeVram = document.getElementById('btnFreeVram');
+const fontFamilyInput = document.getElementById('fontFamilyInput');
+const latinFontInput = document.getElementById('latinFontInput');
+const rngFontSize = document.getElementById('rngFontSize');
+const rngLineHeight = document.getElementById('rngLineHeight');
+const rngLetterSpacing = document.getElementById('rngLetterSpacing');
+const rngParaGap = document.getElementById('rngParaGap');
+const rngMaxWidth = document.getElementById('rngMaxWidth');
+const valFontSize = document.getElementById('valFontSize');
+const valLineHeight = document.getElementById('valLineHeight');
+const valLetterSpacing = document.getElementById('valLetterSpacing');
+const valParaGap = document.getElementById('valParaGap');
+const valMaxWidth = document.getElementById('valMaxWidth');
+const chkPangu = document.getElementById('chkPangu');
+const btnResetTypo = document.getElementById('btnResetTypo');
 
 const isZh = (navigator.language || 'zh').toLowerCase().startsWith('zh');
 const L = isZh
@@ -118,6 +132,16 @@ async function init() {
   chkInstant.checked = Boolean(settings.instantSelect);
   chkCpu.checked = Boolean(settings.cpuOnly);
 
+  fontFamilyInput.value = settings.fontFamily || 'auto';
+  latinFontInput.value = settings.latinFontFamily || 'auto';
+  rngFontSize.value = String(settings.fontSize ?? 14);
+  rngLineHeight.value = String(settings.lineHeight ?? 1.74);
+  rngLetterSpacing.value = String(settings.letterSpacing ?? 0.2);
+  rngParaGap.value = String(settings.paragraphSpacing ?? 11);
+  rngMaxWidth.value = String(settings.maxCardWidth ?? 540);
+  chkPangu.checked = settings.panguSpacing !== false;
+  syncTypoLabels();
+
   disabledHosts = Array.isArray(settings.disabledHosts) ? [...settings.disabledHosts] : [];
   if (tab?.url && /^https?:\/\//.test(tab.url)) {
     currentHost = new URL(tab.url).hostname;
@@ -149,7 +173,70 @@ ollamaUrlInput.addEventListener('change', async () => {
   const val = ollamaUrlInput.value.trim().replace(/\/$/, '');
   if (!val) return;
   await savePatch({ ollamaUrl: val });
-  await init();
+  await function syncTypoLabels() {
+  valFontSize.textContent = `${rngFontSize.value}px`;
+  valLineHeight.textContent = `${Number(rngLineHeight.value).toFixed(2)}×`;
+  valLetterSpacing.textContent = `${Number(rngLetterSpacing.value).toFixed(1)}px`;
+  valParaGap.textContent = `${rngParaGap.value}px`;
+  valMaxWidth.textContent = `${rngMaxWidth.value}px`;
+}
+
+fontFamilyInput.addEventListener('change', async () => {
+  await savePatch({ fontFamily: fontFamilyInput.value.trim() || 'auto' });
+});
+latinFontInput.addEventListener('change', async () => {
+  await savePatch({ latinFontFamily: latinFontInput.value.trim() || 'auto' });
+});
+rngFontSize.addEventListener('input', syncTypoLabels);
+rngFontSize.addEventListener('change', async () => {
+  await savePatch({ fontSize: Number(rngFontSize.value) });
+});
+rngLineHeight.addEventListener('input', syncTypoLabels);
+rngLineHeight.addEventListener('change', async () => {
+  await savePatch({ lineHeight: Number(rngLineHeight.value) });
+});
+rngLetterSpacing.addEventListener('input', syncTypoLabels);
+rngLetterSpacing.addEventListener('change', async () => {
+  await savePatch({ letterSpacing: Number(rngLetterSpacing.value) });
+});
+rngParaGap.addEventListener('input', syncTypoLabels);
+rngParaGap.addEventListener('change', async () => {
+  await savePatch({ paragraphSpacing: Number(rngParaGap.value) });
+});
+rngMaxWidth.addEventListener('input', syncTypoLabels);
+rngMaxWidth.addEventListener('change', async () => {
+  await savePatch({ maxCardWidth: Number(rngMaxWidth.value) });
+});
+chkPangu.addEventListener('change', async () => {
+  await savePatch({ panguSpacing: chkPangu.checked });
+});
+btnResetTypo.addEventListener('click', async () => {
+  const defaults = {
+    theme: 'light',
+    fontFamily: 'auto',
+    latinFontFamily: 'auto',
+    fontSize: 14,
+    lineHeight: 1.74,
+    letterSpacing: 0.2,
+    paragraphSpacing: 11,
+    maxCardWidth: 540,
+    panguSpacing: true,
+    opacity: 0.96,
+  };
+  await savePatch(defaults);
+  themeSelect.value = defaults.theme;
+  fontFamilyInput.value = defaults.fontFamily;
+  latinFontInput.value = defaults.latinFontFamily;
+  rngFontSize.value = String(defaults.fontSize);
+  rngLineHeight.value = String(defaults.lineHeight);
+  rngLetterSpacing.value = String(defaults.letterSpacing);
+  rngParaGap.value = String(defaults.paragraphSpacing);
+  rngMaxWidth.value = String(defaults.maxCardWidth);
+  chkPangu.checked = true;
+  syncTypoLabels();
+});
+
+init();
 });
 
 chkInstant.addEventListener('change', async () => {
@@ -217,6 +304,69 @@ btnFreeVram.addEventListener('click', async () => {
   } finally {
     btnFreeVram.disabled = false;
   }
+});
+
+function syncTypoLabels() {
+  valFontSize.textContent = `${rngFontSize.value}px`;
+  valLineHeight.textContent = `${Number(rngLineHeight.value).toFixed(2)}×`;
+  valLetterSpacing.textContent = `${Number(rngLetterSpacing.value).toFixed(1)}px`;
+  valParaGap.textContent = `${rngParaGap.value}px`;
+  valMaxWidth.textContent = `${rngMaxWidth.value}px`;
+}
+
+fontFamilyInput.addEventListener('change', async () => {
+  await savePatch({ fontFamily: fontFamilyInput.value.trim() || 'auto' });
+});
+latinFontInput.addEventListener('change', async () => {
+  await savePatch({ latinFontFamily: latinFontInput.value.trim() || 'auto' });
+});
+rngFontSize.addEventListener('input', syncTypoLabels);
+rngFontSize.addEventListener('change', async () => {
+  await savePatch({ fontSize: Number(rngFontSize.value) });
+});
+rngLineHeight.addEventListener('input', syncTypoLabels);
+rngLineHeight.addEventListener('change', async () => {
+  await savePatch({ lineHeight: Number(rngLineHeight.value) });
+});
+rngLetterSpacing.addEventListener('input', syncTypoLabels);
+rngLetterSpacing.addEventListener('change', async () => {
+  await savePatch({ letterSpacing: Number(rngLetterSpacing.value) });
+});
+rngParaGap.addEventListener('input', syncTypoLabels);
+rngParaGap.addEventListener('change', async () => {
+  await savePatch({ paragraphSpacing: Number(rngParaGap.value) });
+});
+rngMaxWidth.addEventListener('input', syncTypoLabels);
+rngMaxWidth.addEventListener('change', async () => {
+  await savePatch({ maxCardWidth: Number(rngMaxWidth.value) });
+});
+chkPangu.addEventListener('change', async () => {
+  await savePatch({ panguSpacing: chkPangu.checked });
+});
+btnResetTypo.addEventListener('click', async () => {
+  const defaults = {
+    theme: 'light',
+    fontFamily: 'auto',
+    latinFontFamily: 'auto',
+    fontSize: 14,
+    lineHeight: 1.74,
+    letterSpacing: 0.2,
+    paragraphSpacing: 11,
+    maxCardWidth: 540,
+    panguSpacing: true,
+    opacity: 0.96,
+  };
+  await savePatch(defaults);
+  themeSelect.value = defaults.theme;
+  fontFamilyInput.value = defaults.fontFamily;
+  latinFontInput.value = defaults.latinFontFamily;
+  rngFontSize.value = String(defaults.fontSize);
+  rngLineHeight.value = String(defaults.lineHeight);
+  rngLetterSpacing.value = String(defaults.letterSpacing);
+  rngParaGap.value = String(defaults.paragraphSpacing);
+  rngMaxWidth.value = String(defaults.maxCardWidth);
+  chkPangu.checked = true;
+  syncTypoLabels();
 });
 
 init();

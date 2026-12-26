@@ -32,13 +32,41 @@
     style: "academic",
     targetLang: "auto",
     theme: "light",
-    cpuOnly: false,
+    fontFamily: "auto",
+    latinFontFamily: "auto",
     fontSize: 14,
+    lineHeight: 1.74,
+    letterSpacing: 0.2,
+    paragraphSpacing: 11,
+    maxCardWidth: 480,
+    panguSpacing: true,
+    cpuOnly: false,
     opacity: 0.98,
     autoPopup: false,
     preferDesktopPopup: false,
     keepAlive: "10m",
   };
+
+  const Z_THEMES = {
+    light: { zh: "温润纸白", en: "Warm Paper", dark: false, bg: "#fafaf8", border: "rgba(15,23,42,0.14)", text: "#181a1e", muted: "#7a808d", sideBg: "rgba(15,23,42,0.025)" },
+    pure:  { zh: "纯白极简", en: "Pure White", dark: false, bg: "#ffffff", border: "rgba(15,23,42,0.13)", text: "#111827", muted: "#6b7280", sideBg: "rgba(248,250,252,0.9)" },
+    sepia: { zh: "护眼米黄", en: "Warm Sepia", dark: false, bg: "#f7f1e3", border: "rgba(120,96,62,0.22)", text: "#3b2f23", muted: "#8a7965", sideBg: "rgba(239,231,212,0.75)" },
+    dark:  { zh: "PureRef 暗灰", en: "PureRef Dark", dark: true, bg: "#202124", border: "rgba(255,255,255,0.14)", text: "#eaedf2", muted: "#9aa0a6", sideBg: "rgba(255,255,255,0.03)" },
+    oled:  { zh: "深夜纯黑", en: "Midnight Black", dark: true, bg: "#101114", border: "rgba(255,255,255,0.16)", text: "#f1f5f9", muted: "#94a3b8", sideBg: "rgba(255,255,255,0.025)" },
+  };
+
+  function buildFontStack(cfg) {
+    const parts = [];
+    const lat = String((cfg && cfg.latinFontFamily) || "auto").trim();
+    if (lat && lat.toLowerCase() !== "auto") parts.push(`'${lat}'`);
+    const cjk = String((cfg && cfg.fontFamily) || "auto").trim();
+    if (cjk && cjk.toLowerCase() !== "auto") parts.push(`'${cjk}'`);
+    for (const fb of ["HarmonyOS Sans SC", "PingFang SC", "Noto Sans SC", "Microsoft YaHei UI", "Segoe UI"]) {
+      if (!parts.includes(`'${fb}'`)) parts.push(`'${fb}'`);
+    }
+    parts.push("sans-serif");
+    return parts.join(", ");
+  }
 
   const STYLE_META = {
     default: { zh: "默认直译", en: "Default", prompt: "" },
@@ -117,8 +145,15 @@
       style: String(getPref("style") || DEFAULTS.style),
       targetLang: String(getPref("targetLang") || DEFAULTS.targetLang),
       theme: String(getPref("theme") || DEFAULTS.theme),
-      cpuOnly: Boolean(getPref("cpuOnly")),
+      fontFamily: String(getPref("fontFamily") || DEFAULTS.fontFamily),
+      latinFontFamily: String(getPref("latinFontFamily") || DEFAULTS.latinFontFamily),
       fontSize: Math.max(11, Math.min(24, Number(getPref("fontSize")) || DEFAULTS.fontSize)),
+      lineHeight: Math.max(1.25, Math.min(2.4, Number(getPref("lineHeight")) || DEFAULTS.lineHeight)),
+      letterSpacing: Math.max(0, Math.min(3.5, Number(getPref("letterSpacing") ?? DEFAULTS.letterSpacing))),
+      paragraphSpacing: Math.max(0, Math.min(28, Number(getPref("paragraphSpacing") ?? DEFAULTS.paragraphSpacing))),
+      maxCardWidth: Math.max(340, Math.min(840, Number(getPref("maxCardWidth")) || DEFAULTS.maxCardWidth)),
+      panguSpacing: Boolean(getPref("panguSpacing")),
+      cpuOnly: Boolean(getPref("cpuOnly")),
       opacity: Math.max(0.45, Math.min(1.0, Number(getPref("opacity")) || DEFAULTS.opacity)),
       autoPopup: Boolean(getPref("autoPopup")),
       preferDesktopPopup: Boolean(getPref("preferDesktopPopup")),
@@ -159,7 +194,7 @@
       .join("\n");
   }
 
-  function cleanModelOutput(text) {
+  function cleanModelOutput(text, usePangu = true) {
     let s = String(text || "").trim();
     if (
       s.length >= 2 &&
@@ -172,7 +207,7 @@
       }
     }
     s = s.replace(/\n{3,}/g, "\n\n");
-    return panguSpacing(s);
+    return usePangu ? panguSpacing(s) : s;
   }
 
   function cleanPdfText(raw) {
@@ -910,6 +945,88 @@
       .ptz-menu.ptz-dark .ptz-check {
         color: #38bdf8;
       }
+      .ptz-typo-dialog {
+        position: fixed;
+        top: 64px;
+        right: 24px;
+        width: 344px;
+        max-height: 82vh;
+        overflow-y: auto;
+        pointer-events: auto;
+        padding: 14px 16px;
+        border-radius: 11px;
+        background: #fafaf8;
+        color: #181a1e;
+        border: 1px solid rgba(15, 23, 42, 0.14);
+        box-shadow: 0 16px 40px rgba(15, 23, 42, 0.22);
+        z-index: 999998;
+        font-size: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+      .ptz-typo-dialog.ptz-dark {
+        background: #232529;
+        color: #e5e7eb;
+        border-color: rgba(255, 255, 255, 0.14);
+      }
+      .ptz-typo-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .ptz-typo-preview {
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid rgba(15, 23, 42, 0.1);
+      }
+      .ptz-typo-themes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+      .ptz-typo-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .ptz-typo-row input[type="text"] {
+        width: 196px;
+        padding: 4px 7px;
+        border-radius: 6px;
+        border: 1px solid rgba(15, 23, 42, 0.16);
+        background: rgba(255, 255, 255, 0.88);
+        color: #111827;
+        font-size: 12px;
+        font-family: inherit;
+      }
+      .ptz-typo-dialog.ptz-dark .ptz-typo-row input[type="text"] {
+        background: rgba(0, 0, 0, 0.28);
+        color: #f1f5f9;
+        border-color: rgba(255, 255, 255, 0.16);
+      }
+      .ptz-typo-slider {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .ptz-typo-slider-top {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11.5px;
+      }
+      .ptz-typo-slider-top em {
+        font-style: normal;
+        color: #0284c7;
+        font-weight: 600;
+      }
+      .ptz-typo-slider input[type="range"] {
+        width: 100%;
+        accent-color: #0284c7;
+      }
     `;
   }
 
@@ -966,6 +1083,7 @@
     destroy() {
       this.closeAllCards();
       this.closeMenu();
+      this.closeAppearanceDialog();
       try {
         this.win.removeEventListener("keydown", this._onKeyDown, true);
         this.win.removeEventListener("mousedown", this._onMouseDown, true);
@@ -1135,11 +1253,195 @@
       return card;
     }
 
+    openAppearanceDialog() {
+      this.closeAppearanceDialog();
+      const cfg = getSettings();
+      const pal = Z_THEMES[cfg.theme] || Z_THEMES.light;
+      const dlg = this.el("div", `ptz-typo-dialog${pal.dark ? " ptz-dark" : ""}`);
+
+      const head = this.el("div", "ptz-typo-head");
+      head.appendChild(this.el("span", "", t("🎨 外观与排版自定义", "🎨 Appearance & Typography")));
+      const closeBtn = this.el("button", "ptz-pill-btn", "×");
+      closeBtn.addEventListener("click", () => this.closeAppearanceDialog());
+      head.appendChild(closeBtn);
+      dlg.appendChild(head);
+
+      const preview = this.el("div", "ptz-typo-preview");
+      dlg.appendChild(preview);
+
+      const updatePreview = () => {
+        const cur = getSettings();
+        const tp = Z_THEMES[cur.theme] || Z_THEMES.light;
+        dlg.classList.toggle("ptz-dark", tp.dark);
+        preview.style.background = tp.bg;
+        preview.style.color = tp.text;
+        preview.style.borderColor = tp.border;
+        preview.style.fontFamily = buildFontStack(cur);
+        preview.style.fontSize = `${cur.fontSize}px`;
+        preview.style.letterSpacing = `${cur.letterSpacing}px`;
+        const sample1 = cur.panguSpacing
+          ? panguSpacing(t("Transformer架构(2017)显著提升了NLP并行效率。", "Transformer (2017) revolutionized sequence modeling."))
+          : t("Transformer架构(2017)显著提升了NLP并行效率。", "Transformer (2017) revolutionized sequence modeling.");
+        const sample2 = cur.panguSpacing
+          ? panguSpacing(t("实时调节字体、行距、字距与段距，立即同步全部卡片。", "Tune fonts, line-height, letter-spacing & gap live."))
+          : t("实时调节字体、行距、字距与段距，立即同步全部卡片。", "Tune fonts, line-height, letter-spacing & gap live.");
+        while (preview.firstChild) preview.removeChild(preview.firstChild);
+        const p1 = this.el("p", "", sample1);
+        p1.style.margin = `0 0 ${cur.paragraphSpacing}px 0`;
+        p1.style.lineHeight = String(cur.lineHeight);
+        const p2 = this.el("p", "", sample2);
+        p2.style.margin = "0";
+        p2.style.lineHeight = String(cur.lineHeight);
+        preview.appendChild(p1);
+        preview.appendChild(p2);
+      };
+
+      // Theme buttons
+      const themeWrap = this.el("div", "ptz-typo-themes");
+      const themeBtns = {};
+      for (const [k, m] of Object.entries(Z_THEMES)) {
+        const b = this.el("button", `ptz-tab${k === cfg.theme ? " ptz-active" : ""}`, isZhLocale() ? m.zh : m.en);
+        b.addEventListener("click", () => {
+          setPref("theme", k);
+          for (const [kk, bb] of Object.entries(themeBtns)) bb.classList.toggle("ptz-active", kk === k);
+          this.manager.syncAllAppearance();
+          updatePreview();
+        });
+        themeBtns[k] = b;
+        themeWrap.appendChild(b);
+      }
+      dlg.appendChild(themeWrap);
+
+      // Font datalists
+      const makeFontRow = (label, prefKey, listId, presets, curVal) => {
+        const row = this.el("div", "ptz-typo-row");
+        row.appendChild(this.el("span", "", label));
+        const inp = this.el("input");
+        inp.type = "text";
+        inp.value = curVal;
+        inp.setAttribute("list", listId);
+        const dl = this.el("datalist");
+        dl.id = listId;
+        for (const f of presets) {
+          const opt = this.el("option");
+          opt.value = f;
+          dl.appendChild(opt);
+        }
+        inp.addEventListener("change", () => {
+          setPref(prefKey, inp.value.trim() || "auto");
+          this.manager.syncAllAppearance();
+          updatePreview();
+        });
+        row.appendChild(inp);
+        row.appendChild(dl);
+        dlg.appendChild(row);
+        return inp;
+      };
+
+      const cjkInp = makeFontRow(
+        t("中文字体", "CJK Font"),
+        "fontFamily",
+        "ptz-cjk-fonts",
+        ["auto", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "LXGW WenKai", "system-ui"],
+        cfg.fontFamily
+      );
+      const latInp = makeFontRow(
+        t("英文字体", "Latin Font"),
+        "latinFontFamily",
+        "ptz-latin-fonts",
+        ["auto", "Inter", "Segoe UI", "Georgia", "Arial", "Consolas"],
+        cfg.latinFontFamily
+      );
+
+      const makeRange = (label, prefKey, min, max, step, curVal, fmt) => {
+        const wrap = this.el("div", "ptz-typo-slider");
+        const top = this.el("div", "ptz-typo-slider-top");
+        top.appendChild(this.el("span", "", label));
+        const valEl = this.el("em", "", fmt(curVal));
+        top.appendChild(valEl);
+        const rng = this.el("input");
+        rng.type = "range";
+        rng.min = String(min);
+        rng.max = String(max);
+        rng.step = String(step);
+        rng.value = String(curVal);
+        rng.addEventListener("input", () => {
+          const v = Number(rng.value);
+          valEl.textContent = fmt(v);
+          setPref(prefKey, v);
+          this.manager.syncAllAppearance();
+          updatePreview();
+        });
+        wrap.appendChild(top);
+        wrap.appendChild(rng);
+        dlg.appendChild(wrap);
+        return { rng, valEl, fmt };
+      };
+
+      const rSize = makeRange(t("字号大小", "Font Size"), "fontSize", 11, 24, 1, cfg.fontSize, (v) => `${v}px`);
+      const rLh = makeRange(t("行间距", "Line Height"), "lineHeight", 1.3, 2.3, 0.02, cfg.lineHeight, (v) => `${v.toFixed(2)}×`);
+      const rLs = makeRange(t("字间距", "Letter Spacing"), "letterSpacing", 0, 3, 0.1, cfg.letterSpacing, (v) => `${v.toFixed(1)}px`);
+      const rPg = makeRange(t("段间距", "Paragraph Gap"), "paragraphSpacing", 0, 26, 1, cfg.paragraphSpacing, (v) => `${v}px`);
+      const rMw = makeRange(t("卡片最大宽", "Max Width"), "maxCardWidth", 340, 820, 10, cfg.maxCardWidth, (v) => `${v}px`);
+      const rOp = makeRange(t("不透明度", "Opacity"), "opacity", 0.45, 1.0, 0.02, cfg.opacity, (v) => `${Math.round(v * 100)}%`);
+
+      const panguRow = this.el("label", "ptz-typo-row");
+      panguRow.style.cursor = "pointer";
+      panguRow.appendChild(this.el("span", "", t("中英混排自动留白（盘古之白）", "Auto CJK-Latin Spacing (Pangu)")));
+      const panguChk = this.el("input");
+      panguChk.type = "checkbox";
+      panguChk.checked = cfg.panguSpacing;
+      panguChk.addEventListener("change", () => {
+        setPref("panguSpacing", panguChk.checked);
+        this.manager.syncAllAppearance();
+        updatePreview();
+      });
+      panguRow.appendChild(panguChk);
+      dlg.appendChild(panguRow);
+
+      const foot = this.el("div", "ptz-typo-row");
+      const resetBtn = this.el("button", "ptz-chip", t("恢复默认排版", "Reset Defaults"));
+      resetBtn.addEventListener("click", () => {
+        setPref("theme", DEFAULTS.theme);
+        setPref("fontFamily", DEFAULTS.fontFamily);
+        setPref("latinFontFamily", DEFAULTS.latinFontFamily);
+        setPref("fontSize", DEFAULTS.fontSize);
+        setPref("lineHeight", DEFAULTS.lineHeight);
+        setPref("letterSpacing", DEFAULTS.letterSpacing);
+        setPref("paragraphSpacing", DEFAULTS.paragraphSpacing);
+        setPref("maxCardWidth", DEFAULTS.maxCardWidth);
+        setPref("panguSpacing", DEFAULTS.panguSpacing);
+        setPref("opacity", DEFAULTS.opacity);
+        this.manager.syncAllAppearance();
+        this.openAppearanceDialog();
+      });
+      const doneBtn = this.el("button", "ptz-retrans-btn", t("完成", "Done"));
+      doneBtn.addEventListener("click", () => this.closeAppearanceDialog());
+      foot.appendChild(resetBtn);
+      foot.appendChild(doneBtn);
+      dlg.appendChild(foot);
+
+      this.host.appendChild(dlg);
+      this.appearanceDialog = dlg;
+      updatePreview();
+    }
+
+    closeAppearanceDialog() {
+      if (this.appearanceDialog && this.appearanceDialog.parentNode) {
+        this.appearanceDialog.parentNode.removeChild(this.appearanceDialog);
+      }
+      this.appearanceDialog = null;
+    }
+
     openToolbarMenu(clientX, clientY) {
       const cfg = getSettings();
       const models = this.manager.getModels(cfg.model);
       const items = [
         { header: `PureTranslate · ${cfg.model}` },
+        {
+          label: t("🎨 外观与排版自定义（字体/行距/字距）…", "🎨 Appearance & Typography…"),
+          onClick: () => this.openAppearanceDialog(),
+        },
         {
           label: t("划词自动弹出翻译", "Auto-Translate on Select"),
           checked: cfg.autoPopup,
@@ -1389,12 +1691,14 @@
     }
 
     _preferredWidth() {
+      const cfg = getSettings();
+      const maxW = cfg.maxCardWidth || 480;
       const len = this.sourceText.length;
-      if (this.splitOpen) return Math.min(820, Math.max(600, Math.round((this.win.innerWidth || 1200) * 0.64)));
-      if (len < 32) return 270;
-      if (len < 120) return 360;
-      if (len < 360) return 430;
-      return 480;
+      if (this.splitOpen) return Math.min(920, Math.max(600, Math.round((this.win.innerWidth || 1200) * 0.64)));
+      if (len < 32) return Math.min(270, maxW);
+      if (len < 120) return Math.min(360, maxW);
+      if (len < 360) return Math.min(430, maxW);
+      return maxW;
     }
 
     _styleLabel(key) {
@@ -1435,9 +1739,20 @@
     }
 
     applyAppearance(cfg) {
-      this.root.classList.toggle("ptz-dark", cfg.theme === "dark");
+      const pal = Z_THEMES[cfg.theme] || Z_THEMES.light;
+      this.root.classList.toggle("ptz-dark", pal.dark);
+      this.root.style.background = pal.bg;
+      this.root.style.color = pal.text;
+      this.root.style.borderColor = pal.border;
       this.root.style.opacity = String(cfg.opacity);
+      this.root.style.width = `${this._preferredWidth()}px`;
+      this.sourcePane.style.background = pal.sideBg;
+      this.bodyEl.style.fontFamily = buildFontStack(cfg);
       this.bodyEl.style.fontSize = `${cfg.fontSize}px`;
+      this.bodyEl.style.letterSpacing = `${cfg.letterSpacing}px`;
+      if (this.currentText) {
+        this._renderParagraphs(this.currentText, false);
+      }
     }
 
     setStitchArmed(armed) {
@@ -1506,9 +1821,10 @@
     }
 
     _renderParagraphs(text, muted = false) {
+      const cfg = getSettings();
       this.bodyEl.classList.toggle("ptz-muted", muted);
       while (this.bodyEl.firstChild) this.bodyEl.removeChild(this.bodyEl.firstChild);
-      const display = muted ? String(text || "") : panguSpacing(String(text || ""));
+      const display = muted || !cfg.panguSpacing ? String(text || "") : panguSpacing(String(text || ""));
       const paras = display
         .split(/\n+/)
         .map((p) => p.trim())
@@ -1517,9 +1833,12 @@
         this.bodyEl.appendChild(this.overlay.el("p", "", ""));
         return;
       }
-      for (const p of paras) {
-        this.bodyEl.appendChild(this.overlay.el("p", "", p));
-      }
+      paras.forEach((p, idx) => {
+        const node = this.overlay.el("p", "", p);
+        node.style.lineHeight = String(cfg.lineHeight);
+        node.style.marginBottom = idx === paras.length - 1 ? "0px" : `${cfg.paragraphSpacing}px`;
+        this.bodyEl.appendChild(node);
+      });
     }
 
     _renderTabs() {
@@ -1587,7 +1906,7 @@
             this._renderParagraphs(rawAcc, false);
           },
         });
-        const finalOut = cleanModelOutput(rawAcc);
+        const finalOut = cleanModelOutput(rawAcc, cfg.panguSpacing);
         this.currentText = finalOut;
         this._renderParagraphs(finalOut || t("（未返回译文）", "(Empty response)"), !finalOut);
         const sec = (metrics.total / 1000).toFixed(2);
@@ -1855,6 +2174,10 @@
           setPref("theme", cfg.theme === "dark" ? "light" : "dark");
           this.overlay.manager.syncAllAppearance();
         },
+      });
+      items.push({
+        label: t("🎨 外观与排版自定义（字体/行距/字距）…", "🎨 Appearance & Typography…"),
+        onClick: () => this.overlay.openAppearanceDialog(),
       });
       items.push({
         label: t("配置本地服务地址…", "Configure Local Server URL…"),

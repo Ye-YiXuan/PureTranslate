@@ -10,6 +10,7 @@ from PySide6.QtCore import QObject, QRect, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
+from .appearance_dialog import AppearanceDialog
 from .audio_subtitle import AudioSubtitleWindow
 from .benchmark_dialog import BenchmarkDialog
 from .config import AppConfig, CONFIG_PATH
@@ -83,6 +84,7 @@ class ScreenTranslatorController(QObject):
         self._subtitle_win: Optional[SubtitleOverlayWindow] = None
         self._audio_sub_win: Optional[AudioSubtitleWindow] = None
         self._benchmark_win: Optional[BenchmarkDialog] = None
+        self._appearance_win: Optional[AppearanceDialog] = None
         self._history_win: Optional[HistoryDialog] = None
 
         self._mode = "translate"  # "translate" | "ocr_only" | "subtitle"
@@ -104,6 +106,7 @@ class ScreenTranslatorController(QObject):
         popup.retranslate_image_requested.connect(self._on_retranslate_image)
         popup.unload_vram_requested.connect(self._on_unload_vram)
         popup.benchmark_requested.connect(self.open_benchmark)
+        popup.appearance_requested.connect(self.open_appearance)
         popup.history_requested.connect(self.open_history)
         popup.open_config_requested.connect(self.open_config_file)
         popup.close_all_requested.connect(self.close_all_popups)
@@ -199,6 +202,10 @@ class ScreenTranslatorController(QObject):
         act_bench.triggered.connect(self.open_benchmark)
         menu.addAction(act_bench)
 
+        act_app = QAction(self._t("menu_appearance"), menu)
+        act_app.triggered.connect(self.open_appearance)
+        menu.addAction(act_app)
+
         act_hist = QAction(self._t("menu_history", hk=hk.get("history", "Alt+H")), menu)
         act_hist.triggered.connect(self.open_history)
         menu.addAction(act_hist)
@@ -243,6 +250,8 @@ class ScreenTranslatorController(QObject):
             self._audio_sub_win.apply_appearance()
         if self._benchmark_win is not None:
             self._benchmark_win.retranslate_ui()
+        if self._appearance_win is not None:
+            self._appearance_win.retranslate_ui()
         if self._history_win is not None:
             self._history_win.retranslate_ui()
 
@@ -267,6 +276,12 @@ class ScreenTranslatorController(QObject):
                 self.config, self.ocr, self.translator, self._installed_models
             )
         self._benchmark_win.open_centered(self._installed_models)
+
+    def open_appearance(self) -> None:
+        if self._appearance_win is None:
+            self._appearance_win = AppearanceDialog(self.config)
+            self._appearance_win.settings_changed.connect(self._sync_all_popups_settings)
+        self._appearance_win.open_centered()
 
     def open_history(self) -> None:
         if self._history_win is None:

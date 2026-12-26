@@ -38,6 +38,8 @@ _STRINGS: Dict[str, Dict[str, str]] = {
     "menu_close_all": {"zh": "关闭所有已固定卡片", "en": "Close All Pinned Cards"},
     "menu_refresh_models": {"zh": "刷新本地模型列表", "en": "Refresh Local Models"},
     "menu_benchmark": {"zh": "⚡ 翻译速度测速 (Benchmark)", "en": "⚡ Speed Benchmark"},
+    "menu_appearance": {"zh": "🎨 外观与排版自定义…", "en": "🎨 Appearance & Typography…"},
+    "ctx_appearance": {"zh": "🎨 外观与排版自定义…", "en": "🎨 Appearance & Typography…"},
     "menu_history": {"zh": "📜 翻译历史 ({hk})", "en": "📜 Translation History ({hk})"},
     "ctx_history": {"zh": "📜 翻译历史", "en": "📜 Translation History"},
     "ctx_styles": {"zh": "翻译场景（风格）", "en": "Scenario / Style"},

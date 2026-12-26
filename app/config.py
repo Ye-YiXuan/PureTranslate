@@ -62,6 +62,69 @@ BUILTIN_STYLES: Dict[str, Dict[str, str]] = {
 
 HISTORY_LIMIT_OPTIONS = [50, 100, 500, 1000]
 
+THEME_PRESETS: Dict[str, Dict[str, str]] = {
+    "light": {
+        "zh": "温润纸白",
+        "en": "Warm Paper",
+        "bg": "rgba(250, 250, 248, 250)",
+        "hex_bg": "#fafaf8",
+        "border": "rgba(15, 23, 42, 24)",
+        "text": "#24292f",
+        "muted": "#8b949e",
+        "side_bg": "rgba(242, 244, 247, 235)",
+        "side_text": "#4b5563",
+        "is_dark": "0",
+    },
+    "pure": {
+        "zh": "纯白极简",
+        "en": "Pure White",
+        "bg": "rgba(255, 255, 255, 252)",
+        "hex_bg": "#ffffff",
+        "border": "rgba(15, 23, 42, 22)",
+        "text": "#111827",
+        "muted": "#6b7280",
+        "side_bg": "rgba(248, 250, 252, 242)",
+        "side_text": "#374151",
+        "is_dark": "0",
+    },
+    "sepia": {
+        "zh": "护眼米黄",
+        "en": "Warm Sepia",
+        "bg": "rgba(247, 241, 227, 250)",
+        "hex_bg": "#f7f1e3",
+        "border": "rgba(120, 96, 62, 34)",
+        "text": "#3b2f23",
+        "muted": "#8a7965",
+        "side_bg": "rgba(239, 231, 212, 240)",
+        "side_text": "#5c4b37",
+        "is_dark": "0",
+    },
+    "dark": {
+        "zh": "PureRef 暗灰",
+        "en": "PureRef Dark",
+        "bg": "rgba(31, 32, 35, 246)",
+        "hex_bg": "#1f2023",
+        "border": "rgba(255, 255, 255, 24)",
+        "text": "#e6e8ec",
+        "muted": "#8e949f",
+        "side_bg": "rgba(255, 255, 255, 9)",
+        "side_text": "#c5c9d1",
+        "is_dark": "1",
+    },
+    "oled": {
+        "zh": "深夜纯黑",
+        "en": "Midnight Black",
+        "bg": "rgba(16, 17, 20, 250)",
+        "hex_bg": "#101114",
+        "border": "rgba(255, 255, 255, 28)",
+        "text": "#f1f5f9",
+        "muted": "#94a3b8",
+        "side_bg": "rgba(255, 255, 255, 7)",
+        "side_text": "#cbd5e1",
+        "is_dark": "1",
+    },
+}
+
 
 @dataclass
 class AppConfig:
@@ -80,9 +143,16 @@ class AppConfig:
     vlm_mode: bool = False
     auto_pin: bool = True
     overlay_on_snip: bool = False
-    theme: str = "light"                         # "light" | "dark"
+    theme: str = "light"                         # "light" | "pure" | "sepia" | "dark" | "oled"
     ui_language: str = "auto"                    # "auto" | "zh" | "en"
+    font_family: str = "auto"                    # "auto" or installed CJK font family name
+    latin_font_family: str = "auto"              # "auto" (same as CJK) or dedicated Latin/digit font
     font_size: int = 14
+    line_height: float = 1.74                    # 1.30 ~ 2.40
+    letter_spacing: float = 0.2                  # 0.0 ~ 3.0 px
+    paragraph_spacing: int = 11                  # 0 ~ 28 px
+    max_card_width: int = 560                    # 360 ~ 860 px
+    pangu_spacing: bool = True                   # auto quarter-space between CJK and Latin/digits
     opacity: float = 0.96
     subtitle_interval_ms: int = 450
     subtitle_font_size: int = 20

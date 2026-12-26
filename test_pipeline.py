@@ -126,11 +126,33 @@ def test_qt_ui() -> None:
     assert sticker.width() > 300
     sticker.close()
 
-    # Verify dark/light theme switch
-    cfg.theme = "dark"
-    popup.apply_appearance()
+    # Verify dark/light theme switch + 5 theme presets + AppearanceDialog typography studio
+    from app.appearance_dialog import AppearanceDialog
+    from app.popup_window import build_editorial_html, build_font_stack
+
+    stack = build_font_stack("Microsoft YaHei UI", "Segoe UI")
+    assert "'Segoe UI'" in stack and "'Microsoft YaHei UI'" in stack
+    custom_html = build_editorial_html(
+        "测试Transformer2026\n\n第二段",
+        font_family=stack,
+        font_size=16,
+        color="#111827",
+        line_height=1.9,
+        letter_spacing=0.6,
+        paragraph_spacing=16,
+        use_pangu=False,
+    )
+    assert "line-height:190%" in custom_html and "letter-spacing:0.6px" in custom_html
+    assert "margin:0 0 16px 0" in custom_html and "测试Transformer2026" in custom_html
+
+    for th in ("light", "pure", "sepia", "dark", "oled"):
+        cfg.theme = th
+        popup.apply_appearance()
     cfg.theme = "light"
     popup.apply_appearance()
+
+    app_dlg = AppearanceDialog(cfg)
+    app_dlg.close()
     popup.close()
     print(
         f"[PASS] Editorial card verified (font={font_name}) | "

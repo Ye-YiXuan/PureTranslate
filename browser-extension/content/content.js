@@ -8,10 +8,38 @@
     cpuOnly: false,
     instantSelect: false,
     theme: 'light',
+    fontFamily: 'auto',
+    latinFontFamily: 'auto',
     fontSize: 14,
+    lineHeight: 1.74,
+    letterSpacing: 0.2,
+    paragraphSpacing: 11,
+    maxCardWidth: 540,
+    panguSpacing: true,
     opacity: 0.96,
     disabledHosts: [],
   };
+
+  const EXT_THEMES = {
+    light: { dark: false, bg: 'rgba(250,250,248,0.98)', border: 'rgba(15,23,42,0.09)', text: '#24292f', muted: '#94a3b8', sideBg: 'rgba(242,244,247,0.9)', sideText: '#57606a' },
+    pure:  { dark: false, bg: 'rgba(255,255,255,0.99)', border: 'rgba(15,23,42,0.10)', text: '#111827', muted: '#6b7280', sideBg: 'rgba(248,250,252,0.95)', sideText: '#374151' },
+    sepia: { dark: false, bg: 'rgba(247,241,227,0.98)', border: 'rgba(120,96,62,0.16)', text: '#3b2f23', muted: '#8a7965', sideBg: 'rgba(239,231,212,0.92)', sideText: '#5c4b37' },
+    dark:  { dark: true,  bg: 'rgba(31,32,35,0.97)',    border: 'rgba(255,255,255,0.10)', text: '#e6e8ec', muted: '#8e949f', sideBg: 'rgba(255,255,255,0.035)', sideText: '#aeb4bf' },
+    oled:  { dark: true,  bg: 'rgba(16,17,20,0.98)',    border: 'rgba(255,255,255,0.13)', text: '#f1f5f9', muted: '#94a3b8', sideBg: 'rgba(255,255,255,0.03)', sideText: '#cbd5e1' },
+  };
+
+  function buildFontStack() {
+    const parts = [];
+    const lat = (settings.latinFontFamily || 'auto').trim();
+    if (lat && lat.toLowerCase() !== 'auto') parts.push(`"${lat}"`);
+    const cjk = (settings.fontFamily || 'auto').trim();
+    if (cjk && cjk.toLowerCase() !== 'auto') parts.push(`"${cjk}"`);
+    for (const fb of ['HarmonyOS Sans SC', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei UI', 'Segoe UI']) {
+      if (!parts.includes(`"${fb}"`)) parts.push(`"${fb}"`);
+    }
+    parts.push('sans-serif');
+    return parts.join(', ');
+  }
 
   let settings = { ...DEFAULT_SETTINGS };
   let installedModels = ['hy-mt1.5:1.8b', 'translategemma:4b', 'qwen3.5:4b'];
@@ -41,7 +69,8 @@
       const inner = s.slice(1, -1);
       if (!inner.includes('"') && !inner.includes('“')) s = inner;
     }
-    return panguSpacing(s.replace(/\n{3,}/g, '\n\n'));
+    s = s.replace(/\n{3,}/g, '\n\n');
+    return settings.panguSpacing === false ? s : panguSpacing(s);
   }
 
   function isPredominantlyChinese(text) {
@@ -76,10 +105,15 @@
   shadow.appendChild(layer);
 
   function renderStyles() {
-    const dark = settings.theme === 'dark';
-    const fs = settings.fontSize || 14;
+    const pal = EXT_THEMES[settings.theme] || EXT_THEMES.light;
+    const dark = pal.dark;
+    const fs = Number(settings.fontSize) || 14;
+    const lh = Math.max(1.2, Math.min(2.5, Number(settings.lineHeight) || 1.74));
+    const ls = Math.max(0, Math.min(4, Number(settings.letterSpacing ?? 0.2)));
+    const pgap = Math.max(0, Math.min(30, Number(settings.paragraphSpacing ?? 11)));
+    const maxW = Math.max(360, Math.min(860, Number(settings.maxCardWidth) || 540));
     const op = Math.max(0.45, Math.min(1, settings.opacity ?? 0.96));
-    const fontStack = '"HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif';
+    const fontStack = buildFontStack();
 
     styleEl.textContent = `
       * { box-sizing: border-box; }
@@ -95,9 +129,9 @@
         width: 28px;
         height: 28px;
         border-radius: 999px;
-        border: 1px solid ${dark ? 'rgba(255,255,255,0.16)' : 'rgba(15,23,42,0.11)'};
-        background: ${dark ? 'rgba(31,32,35,0.95)' : 'rgba(250,250,248,0.97)'};
-        color: ${dark ? '#eceef2' : '#24292f'};
+        border: 1px solid ${pal.border};
+        background: ${pal.bg};
+        color: ${pal.text};
         box-shadow: 0 4px 16px rgba(15,23,42,${dark ? '0.48' : '0.15'});
         font-size: 13px;
         font-weight: 600;
@@ -115,17 +149,17 @@
         position: fixed;
         pointer-events: auto;
         min-width: 120px;
-        max-width: 540px;
+        max-width: ${maxW}px;
         width: max-content;
         border-radius: 12px;
-        background: ${dark ? 'rgba(31,32,35,0.97)' : 'rgba(250,250,248,0.98)'};
-        border: 1px solid ${dark ? 'rgba(255,255,255,0.10)' : 'rgba(15,23,42,0.09)'};
+        background: ${pal.bg};
+        border: 1px solid ${pal.border};
         box-shadow: ${
           dark
             ? '0 12px 34px rgba(0,0,0,0.52), 0 2px 6px rgba(0,0,0,0.30)'
             : '0 12px 32px rgba(15,23,42,0.13), 0 2px 6px rgba(15,23,42,0.05)'
         };
-        color: ${dark ? '#e6e8ec' : '#24292f'};
+        color: ${pal.text};
         opacity: ${op};
         backdrop-filter: blur(12px);
         user-select: none;
@@ -135,7 +169,7 @@
         align-items: stretch;
       }
       .pr-card.split {
-        max-width: 820px;
+        max-width: ${Math.min(1100, maxW + 280)}px;
       }
       .pr-side {
         display: none;
@@ -144,9 +178,9 @@
         padding: 16px 18px;
         font-size: ${Math.max(12, fs - 1)}px;
         line-height: 1.65;
-        color: ${dark ? '#aeb4bf' : '#57606a'};
-        background: ${dark ? 'rgba(255,255,255,0.035)' : 'rgba(242,244,247,0.9)'};
-        border-right: 1px solid ${dark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'};
+        color: ${pal.sideText};
+        background: ${pal.sideBg};
+        border-right: 1px solid ${pal.border};
         max-height: 440px;
         overflow-y: auto;
         white-space: pre-wrap;
@@ -158,22 +192,22 @@
       .pr-card-body {
         padding: 15px 20px;
         font-size: ${fs}px;
-        line-height: 1.74;
-        letter-spacing: 0.015em;
+        line-height: ${lh};
+        letter-spacing: ${ls}px;
         word-break: break-word;
-        max-width: 540px;
+        max-width: ${maxW}px;
         max-height: 440px;
         overflow-y: auto;
         cursor: grab;
       }
       .pr-card-body.compact {
         padding: 10px 15px;
-        line-height: 1.55;
+        line-height: ${Math.min(lh, 1.55)};
       }
       .pr-card-body:active { cursor: grabbing; }
-      .pr-card-body.muted { color: ${dark ? '#8e949f' : '#94a3b8'}; }
+      .pr-card-body.muted { color: ${pal.muted}; }
       .pr-card-body p {
-        margin: 0 0 10px 0;
+        margin: 0 0 ${pgap}px 0;
       }
       .pr-card-body p:last-child {
         margin-bottom: 0;
@@ -335,9 +369,15 @@
   }
 
   function ensureBilingualStyle() {
-    if (document.getElementById('puretranslate-bilingual-style')) return;
-    const s = document.createElement('style');
-    s.id = 'puretranslate-bilingual-style';
+    let s = document.getElementById('puretranslate-bilingual-style');
+    if (!s) {
+      s = document.createElement('style');
+      s.id = 'puretranslate-bilingual-style';
+      document.head.appendChild(s);
+    }
+    const fontStack = buildFontStack();
+    const lh = Math.max(1.2, Math.min(2.5, Number(settings.lineHeight) || 1.72));
+    const ls = Math.max(0, Math.min(4, Number(settings.letterSpacing ?? 0.2)));
     s.textContent = `
       .local-pr-bilingual-line {
         display: block;
@@ -347,10 +387,10 @@
         border-left: 2.5px solid rgba(100, 116, 139, 0.42);
         background: rgba(148, 163, 184, 0.075);
         border-radius: 0 7px 7px 0;
-        font-family: "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+        font-family: ${fontStack};
         font-size: 0.95em;
-        line-height: 1.72;
-        letter-spacing: 0.015em;
+        line-height: ${lh};
+        letter-spacing: ${ls}px;
         color: inherit;
         opacity: 0.92;
       }
@@ -1361,6 +1401,7 @@
     if (msg.type === 'SETTINGS_UPDATED' && msg.settings) {
       settings = { ...settings, ...msg.settings };
       renderStyles();
+      if (document.getElementById('puretranslate-bilingual-style')) ensureBilingualStyle();
       sendResponse({ ok: true });
       return;
     }
