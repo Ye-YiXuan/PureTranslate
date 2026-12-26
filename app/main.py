@@ -56,14 +56,19 @@ class ScreenTranslatorController(QObject):
         self.config = AppConfig.load()
         self.history = HistoryStore(limit=self.config.history_limit)
         self.ocr = LocalOCREngine()
-        self.ocr_bridge = LocalOCRBridgeServer(self.ocr)
-        self.ocr_bridge.start()
         self.translator = OllamaTranslator(
             base_url=self.config.ollama_url,
             backend=self.config.backend,
             openai_base_url=self.config.openai_base_url,
             openai_api_key=self.config.openai_api_key,
         )
+        self.ocr_bridge = LocalOCRBridgeServer(
+            self.ocr,
+            config=self.config,
+            translator=self.translator,
+            history=self.history,
+        )
+        self.ocr_bridge.start()
         self.snipper = MultiScreenSnipper()
         self.signals = WorkerSignals()
         self.hotkey_filter = WinHotkeyFilter()

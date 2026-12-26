@@ -354,6 +354,117 @@ def test_audio_subtitle() -> None:
     print(f"[PASS] Audio subtitle & benchmark UI verified | local models found: {list(catalog.keys())}")
 
 
+def test_openai_gateway_and_zotero() -> None:
+    import json
+    import pathlib
+    import tempfile
+    import urllib.request
+    import zipfile
+    from app.history_store import HistoryStore
+    from app.local_bridge import LocalOCRBridgeServer, _parse_openai_translation_request
+    from app.translator import StreamMetrics
+    from scripts.package_zotero import build_zotero_xpi
+
+    # 1. Verify OpenAI gateway parsing (boilerplate unwrapping & pdf2zh placeholder preservation)
+    cfg = AppConfig()
+    cfg.default_model = "hy-mt1.5:1.8b"
+    src, mid, tgt, st, cstyles = _parse_openai_translation_request(
+        {
+            "model": "auto",
+            "messages": [
+                {"role": "system", "content": "Translate into Simplified Chinese."},
+                {"role": "user", "content": "Translate the following text into zh-CN:\n\nAttention {v0} works."},
+            ],
+        },
+        cfg,
+    )
+    assert src == "Attention {v0} works.", src
+    assert mid == "hy-mt1.5:1.8b" and tgt == "zh"
+    assert st == "__gateway_placeholder__" and "{v0}" in (cstyles or {}).get(st, "")
+
+    # 2. Verify live HTTP /v1/models and /v1/chat/completions (non-streaming + SSE streaming)
+    class _DummyTranslator:
+        def list_models(self, timeout=3.0):
+            return ["hy-mt1.5:1.8b", "qwen3.5:4b", "qwen3-embedding:latest"]
+
+        def translate_stream(self, text, model_id, **kwargs):
+            yield f"[{model_id}] ", None
+            yield f"译:{text}", None
+            yield "", StreamMetrics(ttft_ms=10.0, total_ms=25.0, tokens=6)
+
+    with tempfile.TemporaryDirectory() as td:
+        hstore = HistoryStore(path=pathlib.Path(td) / ".puretranslate" / "history.json", limit=50)
+        srv = LocalOCRBridgeServer(
+            LocalOCREngine(),
+            port=17441,
+            config=cfg,
+            translator=_DummyTranslator(),  # type: ignore[arg-type]
+            history=hstore,
+        )
+        assert srv.start()
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:17441/v1/models") as r:
+                mdata = json.loads(r.read())
+            ids = [m["id"] for m in mdata["data"]]
+            assert "auto" in ids and "hy-mt1.5:1.8b" in ids and "qwen3-embedding:latest" not in ids
+
+            # Non-streaming completion
+            req = urllib.request.Request(
+                "http://127.0.0.1:17441/v1/chat/completions",
+                data=json.dumps(
+                    {
+                        "model": "auto",
+                        "stream": False,
+                        "messages": [{"role": "user", "content": "Hello Zotero"}],
+                    }
+                ).encode("utf-8"),
+                headers={"Content-Type": "application/json", "Authorization": "Bearer local"},
+            )
+            with urllib.request.urlopen(req) as r:
+                resp = json.loads(r.read())
+            assert resp["choices"][0]["message"]["content"] == "[hy-mt1.5:1.8b] 译:Hello Zotero"
+
+            # Streaming SSE completion
+            req_s = urllib.request.Request(
+                "http://127.0.0.1:17441/v1/chat/completions",
+                data=json.dumps(
+                    {
+                        "model": "qwen3.5:4b",
+                        "stream": True,
+                        "messages": [{"role": "user", "content": "Stream test"}],
+                    }
+                ).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(req_s) as r:
+                raw_sse = r.read().decode("utf-8")
+            assert "data: [DONE]" in raw_sse and "[qwen3.5:4b] " in raw_sse and "译:Stream test" in raw_sse
+            assert hstore.count() == 2 and hstore.list_entries()[0].kind == "gateway"
+        finally:
+            srv.stop()
+
+    # 3. Verify Zotero 7-10 plugin structure & XPI package root layout
+    zdir = pathlib.Path("zotero-plugin")
+    zman = json.loads((zdir / "manifest.json").read_text("utf-8"))
+    assert zman["manifest_version"] == 2
+    assert zman["applications"]["zotero"]["strict_min_version"] == "7.0"
+    assert zman["applications"]["zotero"]["strict_max_version"] == "10.*"
+    for sz, rel in zman["icons"].items():
+        p = zdir / rel
+        assert p.exists() and Image.open(p).size == (int(sz), int(sz))
+    assert (zdir / "bootstrap.js").exists()
+    assert (zdir / "chrome/content/puretranslate.js").exists()
+
+    xpi_path = build_zotero_xpi()
+    assert xpi_path.exists()
+    with zipfile.ZipFile(xpi_path, "r") as zf:
+        names = set(zf.namelist())
+        assert "manifest.json" in names
+        assert "bootstrap.js" in names
+        assert "chrome/content/puretranslate.js" in names
+    print(f"[PASS] OpenAI gateway (/v1/models, /v1/chat/completions SSE+JSON) & Zotero XPI verified ({xpi_path.name})")
+
+
 if __name__ == "__main__":
     test_hotkeys()
     test_prompts()
@@ -362,6 +473,7 @@ if __name__ == "__main__":
     test_extension_and_bridge()
     test_subtitle_tracker()
     test_audio_subtitle()
+    test_openai_gateway_and_zotero()
     if "--with-llm" in sys.argv:
         models = [a for a in sys.argv[1:] if a != "--with-llm"]
         for m in models:

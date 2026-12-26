@@ -2,12 +2,12 @@
 
 # PureTranslate
 
-**PureRef 风格的 100% 本地离线翻译工具（Windows 桌面端 + Chrome/Edge 扩展）**
+**PureRef 风格的 100% 本地离线翻译工具（Windows 桌面端 + Chrome/Edge 扩展 + Zotero 7–10 插件）**
 零订阅 · 零额度限制 · 零冗余边框
 
-[![Version](https://img.shields.io/badge/version-v0.4.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate)
+[![Version](https://img.shields.io/badge/version-v0.5.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate)
 [![License](https://img.shields.io/badge/license-MIT-10b981?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge-38bdf8?style=flat-square)](#)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--10-38bdf8?style=flat-square)](#)
 
 [English](README.md) | 简体中文
 
@@ -29,6 +29,8 @@
   - **`Alt + A` 系统音频实时听译**：Windows 原生 WASAPI 回环监听（免虚拟声卡，自动探测 SteelSeries Sonar 等多声道播放设备）→ 本地 `faster-whisper`（纯 CPU `int8`，零显存占用）→ `HY-MT1.5` 带前文语境流式译出，完美适配 YouTube / 直播 / 无字幕视频。
   - **`Alt + R` 固定区域 OCR 追字幕**：像素帧差门控 + 逐词生长防抖 + 文本去重，适合无配音游戏与硬字幕。
 - **沉浸式随滚双语浏览器插件（MV3）**：基于 `IntersectionObserver`（向下预译 2.2 屏）+ `MutationObserver`（支持无限滚动 SPA），内置 `declarativeNetRequest` 自动解决本地 Ollama 403 跨域问题，无需改系统环境变量。
+- **Zotero 7–10 独立科研阅读插件（`.xpi`）**：将 PureRef 无边框极简卡片带入 Zotero PDF/EPUB 阅读器——内置**跨页 / 跨栏选区无缝续接（`+ 续接`）**与自动去断词连字符、**水平左右分栏对照**（彻底告别侧栏上下挤压）、同卡多模型对比标签，以及文献条目右键**一键翻译标题与摘要**，直连本机 Ollama 零跨域。
+- **内置本地 OpenAI 兼容网关（`127.0.0.1:17432/v1`）**：桌面端运行时自动开放 `/v1/models` 与 `/v1/chat/completions`（支持流式与非流式），可作为 **Translate for Zotero**、**pdf2zh** 等任意 OpenAI 客户端的零额度本地翻译引擎，直接复用 PureTranslate 的术语表、学术风格、关闭思考（`think: false`）、纯 CPU 开关与本地历史记录。
 - **模型与场景完全自选 + 同卡多模型对比**：全部使用模型原始名称方便辨别，鼠标悬停卡片底栏即可一键切模型与翻译场景（内置默认/学术/技术/口语，支持在 `config.json` 的 `custom_styles` 自定义），**绝不背着你自动换模型**；同张卡片换模型重译会保留多模型对比标签，随时秒切对照。
 - **本地私密翻译历史（`Alt + H`）**：翻译记录静默保存在已被 `.gitignore` 忽略的隐藏目录 `.puretranslate/history.json` 中（绝不会误传 GitHub），支持关键词检索、一键重开为卡片，并可自由切换保留条数（**50 / 100 / 500 / 1000 条**）。
 - **多后端与深度自定义**：同时支持 **Ollama** 与通用 **OpenAI 兼容接口（LM Studio / llama.cpp / vLLM）**，支持在 `config.json` 中配置**自定义术语表（适配 HY-MT1.5 原生术语干预模板）**与翻译风格，托盘右键可一键打开配置与热重载；浏览器扩展弹窗支持自定义 Ollama 地址与网站划词黑名单。
@@ -87,13 +89,26 @@ cd PureTranslate
 - 测速命令（可选）：`.venv\Scripts\python.exe benchmark.py --cpu` 或直接在托盘右键点「⚡ 翻译速度测速」
 
 ### 2. 安装浏览器扩展（Chrome / Edge / Brave 通用）
-> **免 Git 懒人安装**：可直接从 [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) 页面下载 `PureTranslate-extension-v0.4.0.zip` 解压加载，无需克隆仓库。
+> **免 Git 懒人安装**：可直接从 [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) 页面下载 `PureTranslate-extension-v0.5.0.zip` 解压加载，无需克隆仓库。
 
 1. 浏览器地址栏打开 `chrome://extensions/`（Edge 打开 `edge://extensions/`）。
 2. 开启右上角 **「开发者模式」**。
 3. 点击 **「加载已解压的扩展程序」**，选择解压后的插件目录（或项目里的 `browser-extension` 目录）即可。
 
 > **独立可用**：即使不启动 Python 桌面端，浏览器插件也能直连本机 Ollama 完成划词与整页双语翻译；如果同时开着桌面端，网页内框选截屏（`Alt + S`）会自动调用桌面端本地 RapidOCR 服务桥（`127.0.0.1:17432`）加速。
+
+### 3. 安装 Zotero 插件（支持 Zotero 7 / 8 / 9 / 10）
+> **方案一：安装 PureTranslate for Zotero 独立插件（推荐）**
+1. 从 [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) 下载 `PureTranslate-zotero-v0.5.0.xpi`（或本地运行 `.venv\Scripts\python.exe scripts\package_zotero.py` 生成）。
+2. 打开 Zotero → **工具（Tools）→ 插件（Plugins）** → 点击右上角齿轮 → **Install Plugin From File…**（或直接把 `.xpi` 拖进插件窗口）。
+3. 在 PDF / EPUB 中划选英文段落点击 **`译`** 即可弹出 PureRef 浮窗（或在文献列表右键点击 **PureTranslate: 翻译标题与摘要**）。
+4. **跨页 / 跨栏续接**：遇到跨页断句时，先翻译前半段 → 点卡片右上角 **`+ 续接`** → 翻到下一页划选后半段，插件会自动修复断词连字符、合并整句并原地重新译出（支持右键撤回续接）。
+
+> **方案二：接入已有 *Translate for Zotero* / *pdf2zh***
+- 启动 PureTranslate 桌面端（`start.vbs`），在对应插件中选择 OpenAI 兼容服务并填写：
+  - **API 地址 / Base URL**：`http://127.0.0.1:17432/v1`
+  - **API Key**：随便填任意非空字符（如 `local`）
+  - **模型（Model）**：填 `auto`（自动跟随 PureTranslate 当前模型、术语表与风格），或填具体本机模型名如 `hy-mt1.5:1.8b` / `qwen3.5:4b`。
 
 ---
 
