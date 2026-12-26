@@ -47,6 +47,7 @@ class WorkerSignals(QObject):
     error = Signal(int, str)                        # req_id, err_msg
     models_loaded = Signal(list)
     vram_unloaded = Signal(object, int)             # (popup, count)
+    external_popup_requested = Signal(str, str, str)  # (text, model, style)
 
 
 class ScreenTranslatorController(QObject):
@@ -62,15 +63,18 @@ class ScreenTranslatorController(QObject):
             openai_base_url=self.config.openai_base_url,
             openai_api_key=self.config.openai_api_key,
         )
+        self.signals = WorkerSignals()
         self.ocr_bridge = LocalOCRBridgeServer(
             self.ocr,
             config=self.config,
             translator=self.translator,
             history=self.history,
+            on_popup_request=lambda text, model, style: self.signals.external_popup_requested.emit(
+                text, model, style
+            ),
         )
         self.ocr_bridge.start()
         self.snipper = MultiScreenSnipper()
-        self.signals = WorkerSignals()
         self.hotkey_filter = WinHotkeyFilter()
 
         self._installed_models: List[str] = []
@@ -131,6 +135,7 @@ class ScreenTranslatorController(QObject):
         self.signals.error.connect(self._on_worker_error)
         self.signals.models_loaded.connect(self._on_models_loaded)
         self.signals.vram_unloaded.connect(self._on_vram_unloaded)
+        self.signals.external_popup_requested.connect(self._on_external_popup_requested)
 
     def _t(self, key: str, **kwargs) -> str:
         return tr(key, self.config.ui_language, **kwargs)
@@ -477,6 +482,19 @@ class ScreenTranslatorController(QObject):
             self._subtitle_win.stop_tracking()
         if self._audio_sub_win is not None:
             self._audio_sub_win.stop_listening()
+
+    def _on_external_popup_requested(self, text: str, model: str, style: str) -> None:
+        if model and model != "auto":
+            self.config.default_model = model
+        if style:
+            self.config.translation_style = style
+        popup = self._acquire_popup_for_new_capture(auto_pin=True)
+        popup.reset_compare_cache()
+        popup.set_snip_image(None)
+        popup.set_source_text(text, show_panel=False)
+        popup.clear_translation()
+        popup.show_for_rect(None)
+        self._start_text_translation(popup, text, ocr_ms=0.0)
 
     def translate_clipboard(self) -> None:
         text = (QGuiApplication.clipboard().text() or "").strip()

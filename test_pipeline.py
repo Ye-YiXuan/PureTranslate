@@ -413,12 +413,14 @@ def test_openai_gateway_and_zotero() -> None:
 
     with tempfile.TemporaryDirectory() as td:
         hstore = HistoryStore(path=pathlib.Path(td) / ".puretranslate" / "history.json", limit=50)
+        popped_calls = []
         srv = LocalOCRBridgeServer(
             LocalOCREngine(),
             port=17441,
             config=cfg,
             translator=_DummyTranslator(),  # type: ignore[arg-type]
             history=hstore,
+            on_popup_request=lambda txt, mod, st: popped_calls.append((txt, mod, st)),
         )
         assert srv.start()
         try:
@@ -426,6 +428,16 @@ def test_openai_gateway_and_zotero() -> None:
                 mdata = json.loads(r.read())
             ids = [m["id"] for m in mdata["data"]]
             assert "auto" in ids and "hy-mt1.5:1.8b" in ids and "qwen3-embedding:latest" not in ids
+
+            # Desktop pop-out endpoint (/popup)
+            req_p = urllib.request.Request(
+                "http://127.0.0.1:17441/popup",
+                data=json.dumps({"text": "Cross-page abstract", "model": "qwen3.5:4b", "style": "academic"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(req_p) as r:
+                assert json.loads(r.read())["ok"] is True
+            assert popped_calls == [("Cross-page abstract", "qwen3.5:4b", "academic")]
 
             # Non-streaming completion
             req = urllib.request.Request(

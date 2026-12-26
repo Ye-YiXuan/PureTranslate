@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "PureTranslate for Zotero",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "PureRef-style 100% local offline translator for Zotero PDF/EPUB Reader — cross-page stitching, horizontal split compare, multi-model tabs, and zero-CORS Ollama integration.",
   "author": "Ye-YiXuan",
   "homepage_url": "https://github.com/Ye-YiXuan/PureTranslate",

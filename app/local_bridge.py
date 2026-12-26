@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 from PIL import Image
@@ -149,6 +149,7 @@ class LocalOCRBridgeServer:
         config: Optional[AppConfig] = None,
         translator: Optional[OllamaTranslator] = None,
         history: Optional[HistoryStore] = None,
+        on_popup_request: Optional[Callable[[str, str, str], None]] = None,
     ) -> None:
         self.ocr_engine = ocr_engine
         self.host = host
@@ -156,6 +157,7 @@ class LocalOCRBridgeServer:
         self.config = config
         self.translator = translator
         self.history = history
+        self.on_popup_request = on_popup_request
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
 
@@ -241,10 +243,30 @@ class LocalOCRBridgeServer:
                 if path == "/ocr":
                     self._handle_ocr()
                     return
+                if path == "/popup":
+                    self._handle_popup()
+                    return
                 if path in ("/v1/chat/completions", "/chat/completions"):
                     self._handle_chat_completions()
                     return
                 self._send_json(404, {"ok": False, "error": "not found"})
+
+            def _handle_popup(self) -> None:
+                if bridge.on_popup_request is None:
+                    self._send_json(503, {"ok": False, "error": "desktop popup handler unavailable"})
+                    return
+                try:
+                    body = self._read_json_body()
+                    text = str(body.get("text") or "").strip()
+                    if not text:
+                        self._send_json(400, {"ok": False, "error": "empty text"})
+                        return
+                    model = str(body.get("model") or "").strip()
+                    style = str(body.get("style") or "").strip()
+                    bridge.on_popup_request(text, model, style)
+                    self._send_json(200, {"ok": True})
+                except Exception as e:
+                    self._send_json(500, {"ok": False, "error": str(e)})
 
             def _handle_ocr(self) -> None:
                 try:
