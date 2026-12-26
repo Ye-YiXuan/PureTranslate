@@ -673,7 +673,9 @@
     }
 
     xul(tag, attrs) {
-      const node = this.doc.createElementNS(XUL_NS, tag);
+      const node = this.doc.createXULElement
+        ? this.doc.createXULElement(tag)
+        : this.doc.createElementNS(XUL_NS, tag);
       if (attrs) {
         for (const [k, v] of Object.entries(attrs)) {
           node.setAttribute(k, String(v));
@@ -682,13 +684,20 @@
       return node;
     }
 
+    getPopupContainer() {
+      return this.doc.querySelector("popupset") || this.doc.documentElement;
+    }
+
     mount() {
       const root = this.doc.documentElement;
       if (!root) return;
 
-      // Clean up any legacy overlay div from earlier builds
+      // Clean up any legacy overlay div / custom popupset from earlier builds
       const legacy = this.doc.getElementById(LEGACY_HOST_ID);
       if (legacy && legacy.parentNode) legacy.parentNode.removeChild(legacy);
+
+      const oldSet = this.doc.getElementById(POPUPSET_ID);
+      if (oldSet && oldSet.parentNode) oldSet.parentNode.removeChild(oldSet);
 
       const oldStyle = this.doc.getElementById(STYLE_ID);
       if (oldStyle && oldStyle.parentNode) oldStyle.parentNode.removeChild(oldStyle);
@@ -698,11 +707,7 @@
       this.styleEl.textContent = buildStylesheet();
       root.appendChild(this.styleEl);
 
-      const oldSet = this.doc.getElementById(POPUPSET_ID);
-      if (oldSet && oldSet.parentNode) oldSet.parentNode.removeChild(oldSet);
-
-      this.popupset = this.xul("popupset", { id: POPUPSET_ID });
-      root.appendChild(this.popupset);
+      this.popupset = this.getPopupContainer();
 
       this._attachItemContextMenu();
       this.win.addEventListener("keydown", this._onKeyDown, true);
@@ -726,9 +731,6 @@
       this.win.removeEventListener("keydown", this._onKeyDown, true);
       if (this.menuItemEl && this.menuItemEl.parentNode) {
         this.menuItemEl.parentNode.removeChild(this.menuItemEl);
-      }
-      if (this.popupset && this.popupset.parentNode) {
-        this.popupset.parentNode.removeChild(this.popupset);
       }
       const legacy = this.doc.getElementById(LEGACY_HOST_ID);
       if (legacy && legacy.parentNode) legacy.parentNode.removeChild(legacy);
@@ -804,7 +806,7 @@
         if (this.activeMenuPopup === popup) this.activeMenuPopup = null;
         if (popup.parentNode) popup.parentNode.removeChild(popup);
       });
-      this.popupset.appendChild(popup);
+      this.getPopupContainer().appendChild(popup);
       this.activeMenuPopup = popup;
       popup.openPopupAtScreen(Math.round(screenX), Math.round(screenY), true);
     }
@@ -1145,7 +1147,9 @@
         }
       }
 
-      // Clamp initial Y so the newly opened card is always comfortably visible
+      // Clamp initial X & Y inside Zotero window so newly opened cards are ALWAYS visible
+      // (user can still freely drag the panel completely outside Zotero afterwards!)
+      screenX = Math.max(winX + 12, Math.min(winX + winW - cardW - 16, screenX));
       screenY = Math.max(winY + 36, Math.min(winY + winH - 210, screenY));
       return {
         screenX,
@@ -1154,6 +1158,88 @@
         readerBounds,
         followScroll: Boolean(scrollEl),
       };
+    }
+
+    openToolbarMenu(screenX, screenY) {
+      const cfg = getSettings();
+      const models = this.manager.getModels(cfg.model);
+      const items = [
+        { header: `PureTranslate · ${cfg.model}` },
+        {
+          label: t("划词自动弹出翻译", "Auto-Translate on Select"),
+          checkable: true,
+          checked: cfg.autoPopup,
+          onClick: () => setPref("autoPopup", !cfg.autoPopup),
+        },
+        {
+          label: t("纯 CPU 模式（不占显存）", "CPU-Only Mode (Zero VRAM)"),
+          checkable: true,
+          checked: cfg.cpuOnly,
+          onClick: () => setPref("cpuOnly", !cfg.cpuOnly),
+        },
+        {
+          label:
+            cfg.theme === "dark"
+              ? t("切换浅色纸张主题", "Switch to Warm Paper Theme")
+              : t("切换深色 PureRef 主题", "Switch to Dark Charcoal Theme"),
+          onClick: () => {
+            setPref("theme", cfg.theme === "dark" ? "light" : "dark");
+            this.syncAllCardsAppearance();
+          },
+        },
+        { separator: true },
+        { header: t("切换默认模型", "Default Local Model") },
+        ...models.map((m) => ({
+          label: m,
+          checkable: true,
+          checked: m === cfg.model,
+          onClick: () => setPref("model", m),
+        })),
+        { separator: true },
+        { header: t("翻译场景", "Scenario") },
+        ...Object.keys(STYLE_META).map((k) => ({
+          label: isZhLocale() ? STYLE_META[k].zh : STYLE_META[k].en,
+          checkable: true,
+          checked: k === cfg.style,
+          onClick: () => setPref("style", k),
+        })),
+        { separator: true },
+        {
+          label: t("配置本地服务地址…", "Configure Local Server URL…"),
+          onClick: () => this.promptServerUrl(),
+        },
+        {
+          label: t("刷新模型列表", "Refresh Model List"),
+          onClick: () => this.manager.refreshModels(this),
+        },
+      ];
+      if (this.cards.length > 0) {
+        items.push({ separator: true });
+        items.push({
+          label: t(`关闭全部浮窗 (${this.cards.length})`, `Close All Cards (${this.cards.length})`),
+          onClick: () => this.closeAllCards(),
+        });
+      }
+      this.openNativeMenu(screenX, screenY, items);
+    }
+
+    handleRenderToolbar({ doc, append }) {
+      if (!doc || typeof append !== "function") return;
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "toolbar-button puretranslate-zotero-toolbar-btn";
+      btn.textContent = t("译", "PT");
+      btn.title = t("PureTranslate 本地翻译设置", "PureTranslate Settings");
+      btn.style.cssText =
+        "border:none;border-radius:5px;padding:2px 8px;margin:0 4px;cursor:pointer;" +
+        "background:#0284c7;color:#fff;font-size:12px;font-weight:600;line-height:1.45;" +
+        "font-family:'HarmonyOS Sans SC','Microsoft YaHei UI',sans-serif;";
+      btn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.openToolbarMenu(ev.screenX, ev.screenY + 12);
+      });
+      append(btn);
     }
 
     handleSelectionPopup({ doc, params, append }) {
@@ -1246,8 +1332,9 @@
         class: "ptz-panel",
         noautohide: "true",
         noautofocus: "true",
+        neverhidden: "true",
         consumeoutsideclicks: "false",
-        level: "floating",
+        level: "parent",
       });
 
       this.root = c.el("div", "ptz-card");
@@ -1398,7 +1485,7 @@
 
       this.root.style.width = `${this._preferredWidth()}px`;
       this.panel.appendChild(this.root);
-      this.ctrl.popupset.appendChild(this.panel);
+      this.ctrl.getPopupContainer().appendChild(this.panel);
 
       this._bindInteractions();
       this.panel.addEventListener(
@@ -1416,7 +1503,15 @@
         },
         { once: true }
       );
-      this.panel.openPopupAtScreen(Math.round(this.screenX), Math.round(this.screenY), false);
+      this.win.requestAnimationFrame(() => {
+        try {
+          if (this.panel && this.panel.parentNode) {
+            this.panel.openPopupAtScreen(Math.round(this.screenX), Math.round(this.screenY), false);
+          }
+        } catch (err) {
+          if (Zotero.logError) Zotero.logError(err);
+        }
+      });
     }
 
     _preferredWidth() {
@@ -1978,8 +2073,28 @@
         }
       };
 
+      this._toolbarHandler = (event) => {
+        try {
+          const doc = event.doc;
+          const mainWin =
+            (doc && doc.defaultView && doc.defaultView.top) ||
+            Zotero.getMainWindow();
+          if (mainWin && !this.controllers.has(mainWin)) {
+            this.onMainWindowLoad(mainWin);
+            mainWin.addEventListener("unload", () => this.onMainWindowUnload(mainWin), { once: true });
+          }
+          const ctrl = this.controllers.get(mainWin) || this.controllers.values().next().value;
+          if (ctrl) {
+            ctrl.handleRenderToolbar(event);
+          }
+        } catch (err) {
+          if (Zotero.logError) Zotero.logError(err);
+        }
+      };
+
       if (Zotero.Reader && typeof Zotero.Reader.registerEventListener === "function") {
         Zotero.Reader.registerEventListener("renderTextSelectionPopup", this._readerHandler, this.pluginID);
+        Zotero.Reader.registerEventListener("renderToolbar", this._toolbarHandler, this.pluginID);
       }
 
       const wins = Zotero.getMainWindows ? Zotero.getMainWindows() : [];
@@ -2004,9 +2119,14 @@
     }
 
     shutdown() {
-      if (this._readerHandler && Zotero.Reader && typeof Zotero.Reader.unregisterEventListener === "function") {
+      if (Zotero.Reader && typeof Zotero.Reader.unregisterEventListener === "function") {
         try {
-          Zotero.Reader.unregisterEventListener("renderTextSelectionPopup", this._readerHandler);
+          if (this._readerHandler) {
+            Zotero.Reader.unregisterEventListener("renderTextSelectionPopup", this._readerHandler);
+          }
+          if (this._toolbarHandler) {
+            Zotero.Reader.unregisterEventListener("renderToolbar", this._toolbarHandler);
+          }
         } catch (_) {}
       }
       for (const [win, ctrl] of this.controllers.entries()) {
