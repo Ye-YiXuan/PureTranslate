@@ -1,12 +1,15 @@
 /* PureTranslate for Zotero — PureRef-style local offline translator
- * Compatible with Zotero 7 - 10 (Gecko 115+)
- * Features:
- *  - Borderless PureRef floating cards (Warm Paper & Charcoal Dark, CLREQ typography)
- *  - Cross-page & cross-column PDF selection stitching (+ 续接) with soft-hyphen repair & undo
- *  - Horizontal side-by-side source/translation split drawer (zero vertical squishing)
- *  - Raw Ollama model switcher + same-card multi-model comparison tabs (never silently auto-switches)
- *  - Item right-click menu: Translate Title & Abstract
- *  - Connects directly to local Ollama (127.0.0.1:11434) or PureTranslate Gateway (127.0.0.1:17432)
+ * Compatible with Zotero 7 - 11 (Gecko 115 - 140+)
+ * Architecture:
+ *  - Each floating card runs inside a native XUL <panel noautohide="true" level="floating">
+ *    so it floats above PDF <browser> surfaces with 100% native mouse/wheel/drag/right-click
+ *    and can be dragged freely ANYWHERE on screen (even outside the Zotero window!).
+ *  - Smart left/right paragraph-side placement + PDF #viewerContainer scroll-following
+ *    (auto-detaches to free-floating PureRef mode the moment you drag it).
+ *  - Native XUL <menupopup> context/model/scenario menus (never clipped, works outside Zotero).
+ *  - Cross-page & cross-column PDF selection stitching (+ 续接) with soft-hyphen repair & undo.
+ *  - Horizontal side-by-side split comparison (对照) & same-card multi-model comparison tabs.
+ *  - Uses Zotero.HTTP.request with streaming progress to bypass Gecko CORS on local Ollama.
  */
 (function () {
   "use strict";
@@ -14,8 +17,9 @@
   const XHTML_NS = "http://www.w3.org/1999/xhtml";
   const XUL_NS = "http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul";
   const PREF_PREFIX = "extensions.puretranslate.";
-  const HOST_ID = "puretranslate-zotero-host";
+  const LEGACY_HOST_ID = "puretranslate-zotero-host";
   const STYLE_ID = "puretranslate-zotero-style";
+  const POPUPSET_ID = "puretranslate-zotero-popupset";
   const MENU_ITEM_ID = "puretranslate-zotero-itemmenu-translate";
   const POPUP_BTN_CLASS = "puretranslate-zotero-popup-btn";
 
@@ -168,9 +172,7 @@
   function cleanPdfText(raw) {
     if (!raw) return "";
     let s = String(raw).replace(/\r\n?/g, "\n").trim();
-    // Repair PDF line-end soft hyphens: "trans-\nformer" -> "transformer"
     s = s.replace(/([A-Za-z])-\s*\n\s*([a-z])/g, "$1$2");
-    // Preserve intentional double newlines as paragraph markers
     const paragraphs = s.split(/\n{2,}/);
     const cleaned = paragraphs.map((para) => {
       const lines = para
@@ -181,7 +183,6 @@
       let merged = lines[0];
       for (let i = 1; i < lines.length; i++) {
         const next = lines[i];
-        // Keep explicit list/bullet lines on their own line
         if (/^([•●▪\-*]|\d+[.)]|\([a-z0-9]+\))\s+/i.test(next)) {
           merged += "\n" + next;
           continue;
@@ -266,49 +267,100 @@
     return /\/v1\/?$/i.test(url) || /:17432(\/|$)/.test(url);
   }
 
+  function findReaderScrollContext(readerDoc) {
+    if (!readerDoc) return { scrollEl: null, selRect: null };
+    const iframes = readerDoc.querySelectorAll("#primary-view iframe, #secondary-view iframe, iframe");
+    let fallbackScrollEl = null;
+    for (const fr of iframes) {
+      try {
+        const fdoc = fr.contentDocument;
+        const fwin = fr.contentWindow;
+        if (!fdoc || !fwin) continue;
+        const vc = fdoc.getElementById("viewerContainer");
+        if (vc && !fallbackScrollEl) fallbackScrollEl = vc;
+        const sel = fwin.getSelection && fwin.getSelection();
+        if (sel && sel.rangeCount > 0 && String(sel).trim()) {
+          const r = sel.getRangeAt(0).getBoundingClientRect();
+          if (r && (r.width > 0 || r.height > 0)) {
+            const frRect = fr.getBoundingClientRect();
+            return {
+              scrollEl: vc || fallbackScrollEl,
+              selRect: {
+                left: frRect.left + r.left,
+                top: frRect.top + r.top,
+                right: frRect.left + r.right,
+                bottom: frRect.top + r.bottom,
+                width: r.width,
+                height: r.height,
+              },
+            };
+          }
+        }
+      } catch (_) {}
+    }
+    return {
+      scrollEl: fallbackScrollEl || readerDoc.getElementById("viewerContainer") || null,
+      selRect: null,
+    };
+  }
+
   function buildStylesheet() {
     return `
-      #${HOST_ID} {
-        position: fixed;
-        inset: 0;
-        pointer-events: none;
-        z-index: 2147483640;
-        font-family: 'HarmonyOS Sans SC', 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei UI', 'Segoe UI', sans-serif;
+      panel.ptz-panel {
+        --panel-background: transparent;
+        --panel-border-color: transparent;
+        --panel-border-radius: 10px;
+        --panel-padding: 0px;
+        --panel-padding-block: 0px;
+        --panel-shadow: none;
+        --panel-shadow-margin: 0px;
+        background: transparent !important;
+        border: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        box-shadow: none !important;
+        -moz-window-shadow: none;
       }
-      #${HOST_ID}.ptz-dragging {
-        pointer-events: auto;
-        cursor: grabbing;
+      panel.ptz-panel::part(content) {
+        background: transparent !important;
+        border: none !important;
+        padding: 0 !important;
+        box-shadow: none !important;
       }
       .ptz-card {
-        position: fixed;
-        pointer-events: auto;
+        position: relative;
         display: flex;
         flex-direction: column;
         min-width: 240px;
-        max-width: 92vw;
-        max-height: 78vh;
+        max-height: 76vh;
         border-radius: 10px;
         background: #fafaf8;
         color: #181a1e;
-        border: 1px solid rgba(15, 23, 42, 0.11);
-        box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(15, 23, 42, 0.06);
+        border: 1px solid rgba(15, 23, 42, 0.14);
+        box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
         box-sizing: border-box;
         user-select: none;
-        transition: box-shadow 0.15s ease, border-color 0.15s ease;
+        font-family: 'HarmonyOS Sans SC', 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei UI', 'Segoe UI', sans-serif;
+        margin: 8px;
+        transition: border-color 0.15s ease, opacity 0.14s ease;
       }
       .ptz-card.ptz-dark {
         background: #202124;
         color: #eaedf2;
-        border-color: rgba(255, 255, 255, 0.11);
-        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.25);
+        border-color: rgba(255, 255, 255, 0.13);
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
       }
       .ptz-card.ptz-stitch-armed {
         border-color: #0284c7;
-        box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.25), 0 14px 36px rgba(15, 23, 42, 0.18);
+        box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.28), 0 12px 30px rgba(15, 23, 42, 0.2);
       }
       .ptz-card.ptz-dark.ptz-stitch-armed {
         border-color: #38bdf8;
-        box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.28), 0 16px 40px rgba(0, 0, 0, 0.45);
+        box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.32), 0 14px 36px rgba(0, 0, 0, 0.5);
+      }
+      .ptz-card.ptz-offscreen {
+        opacity: 0 !important;
+        pointer-events: none;
       }
       .ptz-stitch-banner {
         display: none;
@@ -319,14 +371,14 @@
         font-size: 11px;
         font-weight: 500;
         color: #0369a1;
-        background: rgba(2, 132, 199, 0.09);
-        border-bottom: 1px solid rgba(2, 132, 199, 0.14);
+        background: rgba(2, 132, 199, 0.1);
+        border-bottom: 1px solid rgba(2, 132, 199, 0.16);
         border-radius: 10px 10px 0 0;
       }
       .ptz-card.ptz-dark .ptz-stitch-banner {
         color: #7dd3fc;
-        background: rgba(56, 189, 248, 0.14);
-        border-bottom-color: rgba(56, 189, 248, 0.2);
+        background: rgba(56, 189, 248, 0.16);
+        border-bottom-color: rgba(56, 189, 248, 0.22);
       }
       .ptz-card.ptz-stitch-armed .ptz-stitch-banner {
         display: flex;
@@ -405,12 +457,12 @@
       .ptz-source-input {
         flex: 1 1 auto;
         min-height: 110px;
-        max-height: 54vh;
+        max-height: 52vh;
         resize: none;
         border: 1px solid rgba(15, 23, 42, 0.1);
         border-radius: 6px;
         padding: 8px 10px;
-        background: rgba(255, 255, 255, 0.72);
+        background: rgba(255, 255, 255, 0.78);
         color: inherit;
         font-family: inherit;
         font-size: 12.5px;
@@ -420,8 +472,8 @@
         box-sizing: border-box;
       }
       .ptz-card.ptz-dark .ptz-source-input {
-        border-color: rgba(255, 255, 255, 0.1);
-        background: rgba(0, 0, 0, 0.22);
+        border-color: rgba(255, 255, 255, 0.12);
+        background: rgba(0, 0, 0, 0.25);
       }
       .ptz-source-input:focus {
         border-color: #0284c7;
@@ -439,9 +491,6 @@
         background: rgba(56, 189, 248, 0.18);
         color: #7dd3fc;
       }
-      .ptz-retrans-btn:hover {
-        filter: brightness(0.95);
-      }
       .ptz-body-wrap {
         flex: 1 1 auto;
         min-width: 0;
@@ -452,7 +501,7 @@
       .ptz-body {
         flex: 1 1 auto;
         overflow-y: auto;
-        padding: 16px 18px 14px 18px;
+        padding: 24px 18px 12px 18px;
         letter-spacing: 0.2px;
         word-break: break-word;
         cursor: grab;
@@ -476,25 +525,23 @@
         right: 8px;
         display: flex;
         align-items: center;
-        gap: 3px;
+        gap: 2px;
         padding: 2px 5px;
         border-radius: 7px;
-        background: rgba(250, 250, 248, 0.92);
-        border: 1px solid rgba(15, 23, 42, 0.08);
-        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
-        opacity: 0;
-        pointer-events: none;
+        background: rgba(250, 250, 248, 0.94);
+        border: 1px solid rgba(15, 23, 42, 0.09);
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+        opacity: 0.42;
         transition: opacity 0.14s ease;
         z-index: 3;
       }
       .ptz-card.ptz-dark .ptz-top-pill {
-        background: rgba(32, 33, 36, 0.92);
-        border-color: rgba(255, 255, 255, 0.1);
+        background: rgba(32, 33, 36, 0.94);
+        border-color: rgba(255, 255, 255, 0.12);
       }
       .ptz-card:hover .ptz-top-pill,
       .ptz-card.ptz-stitch-armed .ptz-top-pill {
         opacity: 1;
-        pointer-events: auto;
       }
       .ptz-pill-btn {
         border: none;
@@ -512,11 +559,11 @@
         color: #cbd5e1;
       }
       .ptz-pill-btn:hover {
-        background: rgba(15, 23, 42, 0.07);
+        background: rgba(15, 23, 42, 0.08);
         color: #111827;
       }
       .ptz-card.ptz-dark .ptz-pill-btn:hover {
-        background: rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.12);
         color: #ffffff;
       }
       .ptz-pill-btn.ptz-active {
@@ -535,7 +582,7 @@
         gap: 8px;
         padding: 0 14px 8px 14px;
         min-height: 22px;
-        opacity: 0.32;
+        opacity: 0.45;
         transition: opacity 0.15s ease;
       }
       .ptz-card:hover .ptz-footer,
@@ -550,8 +597,8 @@
         flex-wrap: wrap;
       }
       .ptz-chip {
-        border: 1px solid rgba(15, 23, 42, 0.1);
-        background: rgba(15, 23, 42, 0.035);
+        border: 1px solid rgba(15, 23, 42, 0.11);
+        background: rgba(15, 23, 42, 0.04);
         color: #4b5563;
         font-family: inherit;
         font-size: 10.5px;
@@ -561,7 +608,7 @@
         line-height: 1.5;
       }
       .ptz-card.ptz-dark .ptz-chip {
-        border-color: rgba(255, 255, 255, 0.11);
+        border-color: rgba(255, 255, 255, 0.12);
         background: rgba(255, 255, 255, 0.06);
         color: #cbd5e1;
       }
@@ -586,7 +633,7 @@
         left: 50%;
         bottom: 12px;
         transform: translateX(-50%);
-        background: rgba(17, 24, 39, 0.88);
+        background: rgba(17, 24, 39, 0.9);
         color: #ffffff;
         font-size: 11.5px;
         padding: 4px 10px;
@@ -600,66 +647,6 @@
       .ptz-toast.ptz-show {
         opacity: 1;
       }
-      .ptz-menu {
-        position: fixed;
-        pointer-events: auto;
-        min-width: 210px;
-        max-height: 70vh;
-        overflow-y: auto;
-        padding: 5px;
-        border-radius: 9px;
-        background: #ffffff;
-        color: #1f2937;
-        border: 1px solid rgba(15, 23, 42, 0.12);
-        box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
-        z-index: 2147483645;
-        font-size: 12px;
-      }
-      .ptz-menu.ptz-dark {
-        background: #282a2e;
-        color: #e5e7eb;
-        border-color: rgba(255, 255, 255, 0.12);
-        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
-      }
-      .ptz-menu-section {
-        padding: 4px 9px 2px 9px;
-        font-size: 10.5px;
-        color: #8a909d;
-        font-weight: 600;
-      }
-      .ptz-menu-item {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        padding: 5px 9px;
-        border-radius: 6px;
-        cursor: pointer;
-        line-height: 1.35;
-      }
-      .ptz-menu-item:hover {
-        background: rgba(2, 132, 199, 0.11);
-        color: #0369a1;
-      }
-      .ptz-menu.ptz-dark .ptz-menu-item:hover {
-        background: rgba(56, 189, 248, 0.18);
-        color: #7dd3fc;
-      }
-      .ptz-menu-sep {
-        height: 1px;
-        margin: 4px 6px;
-        background: rgba(15, 23, 42, 0.08);
-      }
-      .ptz-menu.ptz-dark .ptz-menu-sep {
-        background: rgba(255, 255, 255, 0.1);
-      }
-      .ptz-check {
-        font-weight: 700;
-        color: #0284c7;
-      }
-      .ptz-menu.ptz-dark .ptz-check {
-        color: #38bdf8;
-      }
     `;
   }
 
@@ -670,13 +657,11 @@
       this.manager = manager;
       this.cards = [];
       this.armedStitchCard = null;
-      this.activeMenu = null;
-      this.zCounter = 10;
-      this.host = null;
+      this.activeMenuPopup = null;
+      this.popupset = null;
       this.styleEl = null;
       this.menuItemEl = null;
       this._onKeyDown = this._onKeyDown.bind(this);
-      this._onGlobalMouseDown = this._onGlobalMouseDown.bind(this);
       this.mount();
     }
 
@@ -687,36 +672,49 @@
       return node;
     }
 
+    xul(tag, attrs) {
+      const node = this.doc.createElementNS(XUL_NS, tag);
+      if (attrs) {
+        for (const [k, v] of Object.entries(attrs)) {
+          node.setAttribute(k, String(v));
+        }
+      }
+      return node;
+    }
+
     mount() {
       const root = this.doc.documentElement;
       if (!root) return;
 
-      this.styleEl = this.doc.getElementById(STYLE_ID);
-      if (!this.styleEl) {
-        this.styleEl = this.el("style");
-        this.styleEl.id = STYLE_ID;
-        this.styleEl.textContent = buildStylesheet();
-        root.appendChild(this.styleEl);
-      }
+      // Clean up any legacy overlay div from earlier builds
+      const legacy = this.doc.getElementById(LEGACY_HOST_ID);
+      if (legacy && legacy.parentNode) legacy.parentNode.removeChild(legacy);
 
-      this.host = this.doc.getElementById(HOST_ID);
-      if (!this.host) {
-        this.host = this.el("div");
-        this.host.id = HOST_ID;
-        root.appendChild(this.host);
-      }
+      const oldStyle = this.doc.getElementById(STYLE_ID);
+      if (oldStyle && oldStyle.parentNode) oldStyle.parentNode.removeChild(oldStyle);
+
+      this.styleEl = this.el("style");
+      this.styleEl.id = STYLE_ID;
+      this.styleEl.textContent = buildStylesheet();
+      root.appendChild(this.styleEl);
+
+      const oldSet = this.doc.getElementById(POPUPSET_ID);
+      if (oldSet && oldSet.parentNode) oldSet.parentNode.removeChild(oldSet);
+
+      this.popupset = this.xul("popupset", { id: POPUPSET_ID });
+      root.appendChild(this.popupset);
 
       this._attachItemContextMenu();
       this.win.addEventListener("keydown", this._onKeyDown, true);
-      this.win.addEventListener("mousedown", this._onGlobalMouseDown, true);
     }
 
     _attachItemContextMenu() {
       const itemMenu = this.doc.getElementById("zotero-itemmenu");
       if (!itemMenu || this.doc.getElementById(MENU_ITEM_ID)) return;
-      const mi = this.doc.createElementNS(XUL_NS, "menuitem");
-      mi.id = MENU_ITEM_ID;
-      mi.setAttribute("label", t("PureTranslate: 翻译标题与摘要", "PureTranslate: Translate Title & Abstract"));
+      const mi = this.xul("menuitem", {
+        id: MENU_ITEM_ID,
+        label: t("PureTranslate: 翻译标题与摘要", "PureTranslate: Translate Title & Abstract"),
+      });
       mi.addEventListener("command", () => this.translateSelectedItem());
       itemMenu.appendChild(mi);
       this.menuItemEl = mi;
@@ -726,13 +724,14 @@
       this.closeAllCards();
       this.closeMenu();
       this.win.removeEventListener("keydown", this._onKeyDown, true);
-      this.win.removeEventListener("mousedown", this._onGlobalMouseDown, true);
       if (this.menuItemEl && this.menuItemEl.parentNode) {
         this.menuItemEl.parentNode.removeChild(this.menuItemEl);
       }
-      if (this.host && this.host.parentNode) {
-        this.host.parentNode.removeChild(this.host);
+      if (this.popupset && this.popupset.parentNode) {
+        this.popupset.parentNode.removeChild(this.popupset);
       }
+      const legacy = this.doc.getElementById(LEGACY_HOST_ID);
+      if (legacy && legacy.parentNode) legacy.parentNode.removeChild(legacy);
       if (this.styleEl && this.styleEl.parentNode) {
         this.styleEl.parentNode.removeChild(this.styleEl);
       }
@@ -740,7 +739,7 @@
 
     _onKeyDown(ev) {
       if (ev.key !== "Escape") return;
-      if (this.activeMenu) {
+      if (this.activeMenuPopup) {
         this.closeMenu();
         ev.stopPropagation();
         return;
@@ -751,23 +750,63 @@
         return;
       }
       if (this.cards.length > 0) {
-        const top = this.cards.reduce((a, b) => (a.zIndex >= b.zIndex ? a : b));
-        this.closeCard(top);
+        const last = this.cards[this.cards.length - 1];
+        this.closeCard(last);
         ev.stopPropagation();
       }
     }
 
-    _onGlobalMouseDown(ev) {
-      if (this.activeMenu && !this.activeMenu.contains(ev.target)) {
-        this.closeMenu();
+    closeMenu() {
+      if (this.activeMenuPopup) {
+        try {
+          this.activeMenuPopup.hidePopup();
+        } catch (_) {}
+        if (this.activeMenuPopup.parentNode) {
+          this.activeMenuPopup.parentNode.removeChild(this.activeMenuPopup);
+        }
+        this.activeMenuPopup = null;
       }
     }
 
-    closeMenu() {
-      if (this.activeMenu && this.activeMenu.parentNode) {
-        this.activeMenu.parentNode.removeChild(this.activeMenu);
+    openNativeMenu(screenX, screenY, items) {
+      this.closeMenu();
+      const popup = this.xul("menupopup", { class: "ptz-menupopup" });
+      for (const spec of items) {
+        if (spec.separator) {
+          popup.appendChild(this.xul("menuseparator"));
+          continue;
+        }
+        if (spec.header) {
+          popup.appendChild(
+            this.xul("menuitem", {
+              label: spec.header,
+              disabled: "true",
+            })
+          );
+          continue;
+        }
+        const attrs = { label: spec.label };
+        if (spec.checkable) {
+          attrs.type = "checkbox";
+          if (spec.checked) attrs.checked = "true";
+        }
+        const mi = this.xul("menuitem", attrs);
+        mi.addEventListener("command", () => {
+          try {
+            spec.onClick();
+          } catch (err) {
+            if (Zotero.logError) Zotero.logError(err);
+          }
+        });
+        popup.appendChild(mi);
       }
-      this.activeMenu = null;
+      popup.addEventListener("popuphidden", () => {
+        if (this.activeMenuPopup === popup) this.activeMenuPopup = null;
+        if (popup.parentNode) popup.parentNode.removeChild(popup);
+      });
+      this.popupset.appendChild(popup);
+      this.activeMenuPopup = popup;
+      popup.openPopupAtScreen(Math.round(screenX), Math.round(screenY), true);
     }
 
     setArmedStitchCard(card) {
@@ -971,20 +1010,13 @@
       }
     }
 
-    openCard(sourceText, anchorPos) {
+    openCard(sourceText, placement) {
       const cleaned = cleanPdfText(sourceText);
       if (!cleaned) return null;
-      const card = new FloatingCard(this, cleaned, anchorPos);
+      const card = new FloatingCard(this, cleaned, placement);
       this.cards.push(card);
-      this.bringToFront(card);
       card.translate();
       return card;
-    }
-
-    bringToFront(card) {
-      this.zCounter += 1;
-      card.zIndex = this.zCounter;
-      card.root.style.zIndex = String(this.zCounter);
     }
 
     closeCard(card) {
@@ -1045,12 +1077,83 @@
         if (title) parts.push(title.trim());
         if (abs) parts.push(abs.trim());
         if (!parts.length) return;
-        const x = Math.round(this.win.innerWidth * 0.5 - 240);
-        const y = Math.round(this.win.innerHeight * 0.16);
-        this.openCard(parts.join("\n\n"), { x, y });
+        const screenX = Math.round((this.win.mozInnerScreenX || 120) + (this.win.innerWidth || 1200) * 0.5 - 240);
+        const screenY = Math.round((this.win.mozInnerScreenY || 80) + 120);
+        this.openCard(parts.join("\n\n"), {
+          screenX,
+          screenY,
+          scrollEl: null,
+          readerBounds: null,
+          followScroll: false,
+        });
       } catch (err) {
         if (Zotero.logError) Zotero.logError(err);
       }
+    }
+
+    computeSmartPlacement(doc, anchorBtn, textLen) {
+      const winX = this.win.mozInnerScreenX || this.win.screenX || 0;
+      const winY = this.win.mozInnerScreenY || this.win.screenY || 0;
+      const winW = this.win.innerWidth || 1280;
+      const winH = this.win.innerHeight || 800;
+      const cardW = textLen < 32 ? 280 : textLen < 120 ? 370 : textLen < 360 ? 440 : 490;
+
+      const frame = doc && doc.defaultView && doc.defaultView.frameElement;
+      const frameRect = frame ? frame.getBoundingClientRect() : { left: 0, top: 0, right: winW, bottom: winH };
+      const readerBounds = {
+        left: winX + frameRect.left,
+        top: winY + frameRect.top,
+        right: winX + frameRect.right,
+        bottom: winY + frameRect.bottom,
+      };
+
+      const { scrollEl, selRect } = findReaderScrollContext(doc);
+      let screenX = Math.round(readerBounds.left + 80);
+      let screenY = Math.round(readerBounds.top + 80);
+
+      if (selRect) {
+        const selLeft = winX + frameRect.left + selRect.left;
+        const selRight = winX + frameRect.left + selRect.right;
+        const selTop = winY + frameRect.top + selRect.top;
+        const selBottom = winY + frameRect.top + selRect.bottom;
+
+        // Place beside the selected paragraph (right side preferred, else left side)
+        const availRight = winX + winW - (selRight + 18);
+        const availLeft = selLeft - 18 - winX;
+
+        if (availRight >= cardW - 40) {
+          screenX = Math.round(selRight + 16);
+          screenY = Math.round(selTop - 8);
+        } else if (availLeft >= cardW - 40) {
+          screenX = Math.round(selLeft - 16 - cardW);
+          screenY = Math.round(selTop - 8);
+        } else {
+          // Wide single-column paragraph: place cleanly below selection without covering it
+          screenX = Math.round(Math.max(readerBounds.left + 12, selLeft));
+          screenY = Math.round(selBottom + 12);
+        }
+      } else if (anchorBtn) {
+        const br = anchorBtn.getBoundingClientRect();
+        const bx = winX + frameRect.left + br.right;
+        const by = winY + frameRect.top + br.top;
+        if (winX + winW - (bx + 16) >= cardW - 40) {
+          screenX = Math.round(bx + 14);
+          screenY = Math.round(by - 10);
+        } else {
+          screenX = Math.round(Math.max(winX + 12, winX + frameRect.left + br.left - cardW - 14));
+          screenY = Math.round(by - 10);
+        }
+      }
+
+      // Clamp initial Y so the newly opened card is always comfortably visible
+      screenY = Math.max(winY + 36, Math.min(winY + winH - 210, screenY));
+      return {
+        screenX,
+        screenY,
+        scrollEl,
+        readerBounds,
+        followScroll: Boolean(scrollEl),
+      };
     }
 
     handleSelectionPopup({ doc, params, append }) {
@@ -1058,30 +1161,13 @@
       const cleaned = cleanPdfText(rawText);
       if (!cleaned) return;
 
-      // 1) If a card is currently armed in Cross-Page Stitch (+ 续接) mode, stitch immediately!
       if (this.armedStitchCard) {
         const targetCard = this.armedStitchCard;
         this.setArmedStitchCard(null);
         targetCard.stitchAppend(cleaned);
-        this.bringToFront(targetCard);
         return;
       }
 
-      const computeAnchor = (anchorEl) => {
-        try {
-          const frame = doc.defaultView && doc.defaultView.frameElement;
-          const frameRect = frame ? frame.getBoundingClientRect() : { left: 120, top: 100 };
-          const r = anchorEl ? anchorEl.getBoundingClientRect() : { left: 180, bottom: 160 };
-          return {
-            x: Math.round(frameRect.left + r.left),
-            y: Math.round(frameRect.top + r.bottom + 10),
-          };
-        } catch (_) {
-          return { x: Math.round(this.win.innerWidth * 0.42), y: 120 };
-        }
-      };
-
-      // 2) Inject compact PureTranslate button into Zotero's native selection popup
       const btn = doc.createElement("button");
       btn.type = "button";
       btn.className = POPUP_BTN_CLASS;
@@ -1103,13 +1189,13 @@
       btn.addEventListener("click", (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
-        this.openCard(cleaned, computeAnchor(btn));
+        const placement = this.computeSmartPlacement(doc, btn, cleaned.length);
+        this.openCard(cleaned, placement);
       });
       if (typeof append === "function") {
         append(btn);
       }
 
-      // 3) Auto-popup mode if user enabled it (deduplicated within 500ms)
       if (getSettings().autoPopup) {
         const now = Date.now();
         if (this._lastAutoText === cleaned && now - (this._lastAutoTs || 0) < 500) {
@@ -1118,34 +1204,52 @@
         this._lastAutoText = cleaned;
         this._lastAutoTs = now;
         this.win.setTimeout(() => {
-          this.openCard(cleaned, computeAnchor(btn));
+          const placement = this.computeSmartPlacement(doc, btn, cleaned.length);
+          this.openCard(cleaned, placement);
         }, 40);
       }
     }
   }
 
   class FloatingCard {
-    constructor(ctrl, sourceText, anchorPos) {
+    constructor(ctrl, sourceText, placement) {
       this.ctrl = ctrl;
       this.win = ctrl.win;
       this.sourceText = sourceText;
       this.stitchHistory = [];
-      this.cache = new Map(); // model -> { text, status }
+      this.cache = new Map();
       this.activeModel = getSettings().model;
       this.activeStyle = getSettings().style;
       this.currentText = "";
       this.abortCtrl = null;
       this.splitOpen = false;
       this.stitchArmed = false;
-      this.zIndex = 10;
       this._toastTimer = null;
 
-      this._buildDom(anchorPos);
+      this.screenX = (placement && placement.screenX) || 260;
+      this.screenY = (placement && placement.screenY) || 140;
+      this.scrollEl = (placement && placement.scrollEl) || null;
+      this.readerBounds = (placement && placement.readerBounds) || null;
+      this.followScroll = Boolean(placement && placement.followScroll && this.scrollEl);
+      this._lastScrollTop = this.scrollEl ? this.scrollEl.scrollTop : 0;
+      this._lastScrollLeft = this.scrollEl ? this.scrollEl.scrollLeft : 0;
+      this._onScroll = this._onScroll.bind(this);
+
+      this._buildPanel();
       this.applyAppearance(getSettings());
+      this._bindScrollFollow();
     }
 
-    _buildDom(anchorPos) {
+    _buildPanel() {
       const c = this.ctrl;
+      this.panel = c.xul("panel", {
+        class: "ptz-panel",
+        noautohide: "true",
+        noautofocus: "true",
+        consumeoutsideclicks: "false",
+        level: "floating",
+      });
+
       this.root = c.el("div", "ptz-card");
 
       // Stitch armed banner
@@ -1153,7 +1257,7 @@
       const bannerText = c.el(
         "span",
         "",
-        t("跨页续接已开启：翻页并划选下一段文字即可自动拼接重译", "Stitch armed: select next passage (even on next page) to merge & re-translate")
+        t("跨页续接已开启：翻页并划选下一段即可自动拼接重译", "Stitch armed: select next passage to merge & re-translate")
       );
       const cancelStitch = c.el("button", "ptz-pill-btn", t("取消", "Cancel"));
       cancelStitch.addEventListener("click", (e) => {
@@ -1164,8 +1268,29 @@
       this.stitchBanner.appendChild(cancelStitch);
       this.root.appendChild(this.stitchBanner);
 
-      // Top-right hover action pill
+      // Top-right action pill
       this.topPill = c.el("div", "ptz-top-pill");
+
+      this.btnFollow = c.el("button", "ptz-pill-btn", this.followScroll ? t("跟随", "Follow") : t("自由", "Float"));
+      this.btnFollow.title = t(
+        "切换「跟随段落滚动」或「自由悬浮（可拖出窗口外）」",
+        "Toggle follow PDF scroll vs free-floating anywhere on screen"
+      );
+      if (this.followScroll) this.btnFollow.classList.add("ptz-active");
+      this.btnFollow.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!this.scrollEl) {
+          this.showToast(t("当前卡片为自由悬浮模式", "Free-floating mode"));
+          return;
+        }
+        this.setFollowScroll(!this.followScroll);
+        this.showToast(
+          this.followScroll
+            ? t("已开启：随文献滚动跟随段落", "Follow PDF scroll enabled")
+            : t("已切换：自由悬浮（可拖到任意位置/窗外）", "Free-floating mode enabled")
+        );
+      });
+
       this.btnCopy = c.el("button", "ptz-pill-btn", t("复制", "Copy"));
       this.btnCopy.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -1187,11 +1312,13 @@
       });
 
       this.btnClose = c.el("button", "ptz-pill-btn", "×");
+      this.btnClose.title = t("关闭（中键卡片或 Esc 也可关闭）", "Close (Middle-click or Esc)");
       this.btnClose.addEventListener("click", (e) => {
         e.stopPropagation();
         this.ctrl.closeCard(this);
       });
 
+      if (this.scrollEl) this.topPill.appendChild(this.btnFollow);
       this.topPill.appendChild(this.btnCopy);
       this.topPill.appendChild(this.btnStitch);
       this.topPill.appendChild(this.btnSplit);
@@ -1202,7 +1329,7 @@
       this.tabsBar = c.el("div", "ptz-tabs");
       this.root.appendChild(this.tabsBar);
 
-      // Main horizontal body (Source split pane on left + Translation pane on right)
+      // Horizontal body
       const main = c.el("div", "ptz-main");
 
       this.sourcePane = c.el("div", "ptz-source-pane");
@@ -1234,23 +1361,22 @@
 
       const bodyWrap = c.el("div", "ptz-body-wrap");
       this.bodyEl = c.el("div", "ptz-body ptz-muted");
-      this.bodyEl.textContent = t("正在翻译…", "Translating...");
+      this.bodyEl.textContent = t("正在翻译…", "Translating…");
 
-      // Footer hover chips ([model ▾] [style ▾] + status)
       const footer = c.el("div", "ptz-footer");
       const footerLeft = c.el("div", "ptz-footer-left");
       this.chipModel = c.el("button", "ptz-chip", `${this.activeModel} ▾`);
       this.chipModel.title = t("切换模型（保留当前卡片多模型对比标签）", "Switch model (keeps comparison tabs)");
       this.chipModel.addEventListener("click", (e) => {
         e.stopPropagation();
-        this._openModelMenu(e.clientX, e.clientY);
+        this._openModelMenu(e.screenX, e.screenY);
       });
 
       this.chipStyle = c.el("button", "ptz-chip", `${this._styleLabel(this.activeStyle)} ▾`);
       this.chipStyle.title = t("切换翻译场景风格", "Switch translation scenario");
       this.chipStyle.addEventListener("click", (e) => {
         e.stopPropagation();
-        this._openStyleMenu(e.clientX, e.clientY);
+        this._openStyleMenu(e.screenX, e.screenY);
       });
 
       footerLeft.appendChild(this.chipModel);
@@ -1270,33 +1396,83 @@
       this.toastEl = c.el("div", "ptz-toast", "");
       this.root.appendChild(this.toastEl);
 
-      // Compute smart initial width from text length
-      const initW = this._preferredWidth();
-      this.root.style.width = `${initW}px`;
-
-      const winW = this.win.innerWidth || 1280;
-      const winH = this.win.innerHeight || 800;
-      const x = Math.max(16, Math.min(winW - initW - 20, (anchorPos && anchorPos.x) || 260));
-      const y = Math.max(24, Math.min(winH - 220, (anchorPos && anchorPos.y) || 120));
-      this.root.style.left = `${x}px`;
-      this.root.style.top = `${y}px`;
+      this.root.style.width = `${this._preferredWidth()}px`;
+      this.panel.appendChild(this.root);
+      this.ctrl.popupset.appendChild(this.panel);
 
       this._bindInteractions();
-      this.ctrl.host.appendChild(this.root);
+      this.panel.addEventListener(
+        "popupshown",
+        () => {
+          try {
+            if (typeof this.panel.getOuterScreenRect === "function") {
+              const r = this.panel.getOuterScreenRect();
+              if (r && r.width > 0) {
+                this.screenX = Math.round(r.left);
+                this.screenY = Math.round(r.top);
+              }
+            }
+          } catch (_) {}
+        },
+        { once: true }
+      );
+      this.panel.openPopupAtScreen(Math.round(this.screenX), Math.round(this.screenY), false);
     }
 
     _preferredWidth() {
       const len = this.sourceText.length;
-      if (this.splitOpen) return Math.min(860, Math.max(660, Math.round((this.win.innerWidth || 1280) * 0.62)));
-      if (len < 32) return 280;
-      if (len < 120) return 380;
-      if (len < 360) return 460;
-      return 530;
+      if (this.splitOpen) return Math.min(820, Math.max(640, Math.round((this.win.innerWidth || 1280) * 0.56)));
+      if (len < 32) return 270;
+      if (len < 120) return 360;
+      if (len < 360) return 430;
+      return 480;
     }
 
     _styleLabel(key) {
       const m = STYLE_META[key] || STYLE_META.default;
       return isZhLocale() ? m.zh : m.en;
+    }
+
+    setFollowScroll(enabled) {
+      this.followScroll = Boolean(enabled && this.scrollEl);
+      if (this.scrollEl) {
+        this._lastScrollTop = this.scrollEl.scrollTop;
+        this._lastScrollLeft = this.scrollEl.scrollLeft;
+      }
+      this.root.classList.remove("ptz-offscreen");
+      this.btnFollow.classList.toggle("ptz-active", this.followScroll);
+      this.btnFollow.textContent = this.followScroll ? t("跟随", "Follow") : t("自由", "Float");
+    }
+
+    _bindScrollFollow() {
+      if (!this.scrollEl) return;
+      this.scrollEl.addEventListener("scroll", this._onScroll, { passive: true });
+    }
+
+    _onScroll() {
+      if (!this.followScroll || !this.scrollEl || !this.panel) return;
+      const curTop = this.scrollEl.scrollTop;
+      const curLeft = this.scrollEl.scrollLeft;
+      const dy = curTop - this._lastScrollTop;
+      const dx = curLeft - this._lastScrollLeft;
+      this._lastScrollTop = curTop;
+      this._lastScrollLeft = curLeft;
+      if (dy === 0 && dx === 0) return;
+
+      this.screenX -= dx;
+      this.screenY -= dy;
+
+      if (this.readerBounds) {
+        const cardH = this.root.offsetHeight || 160;
+        const off =
+          this.screenY + cardH < this.readerBounds.top + 12 ||
+          this.screenY > this.readerBounds.bottom - 12;
+        this.root.classList.toggle("ptz-offscreen", off);
+        if (off) return;
+      }
+      try {
+        this.panel.moveTo(Math.round(this.screenX), Math.round(this.screenY));
+      } catch (_) {}
     }
 
     applyAppearance(cfg) {
@@ -1319,6 +1495,7 @@
       this.cache.clear();
       this._renderTabs();
       this.root.style.width = `${this._preferredWidth()}px`;
+      this.root.classList.remove("ptz-offscreen");
       this.showToast(t("✓ 已拼接续接段，重新翻译中…", "✓ Stitched next passage, re-translating…"));
       this.translate();
     }
@@ -1337,14 +1514,7 @@
       this.splitOpen = !this.splitOpen;
       this.root.classList.toggle("ptz-split", this.splitOpen);
       this.btnSplit.classList.toggle("ptz-active", this.splitOpen);
-      const w = this._preferredWidth();
-      this.root.style.width = `${w}px`;
-      // Clamp left position so split card never overflows right edge
-      const curLeft = parseInt(this.root.style.left, 10) || 24;
-      const maxLeft = Math.max(16, (this.win.innerWidth || 1280) - w - 16);
-      if (curLeft > maxLeft) {
-        this.root.style.left = `${maxLeft}px`;
-      }
+      this.root.style.width = `${this._preferredWidth()}px`;
     }
 
     showToast(msg, ms = 1600) {
@@ -1483,60 +1653,75 @@
     }
 
     _bindInteractions() {
-      // Bring to front on press
-      this.root.addEventListener("mousedown", (e) => {
-        this.ctrl.bringToFront(this);
+      // Middle-click anywhere on card -> close immediately
+      const onMiddleClose = (e) => {
         if (e.button === 1) {
           e.preventDefault();
           e.stopPropagation();
           this.ctrl.closeCard(this);
         }
-      });
+      };
+      this.root.addEventListener("mousedown", onMiddleClose);
+      this.root.addEventListener("auxclick", onMiddleClose);
 
-      // Double click body to copy
+      // Double-click translation body -> copy
       this.bodyEl.addEventListener("dblclick", (e) => {
         e.stopPropagation();
         this._copyTranslation();
       });
 
-      // Smooth drag anywhere on card (except buttons/textarea)
+      // Smooth OS-level drag ANYWHERE on screen (even outside Zotero window!) via Pointer Capture + panel.moveTo
+      let pointerId = null;
       let dragging = false;
-      let startX = 0;
-      let startY = 0;
-      let origLeft = 0;
-      let origTop = 0;
+      let startSX = 0;
+      let startSY = 0;
+      let origX = 0;
+      let origY = 0;
 
-      const onMove = (e) => {
-        if (!dragging) return;
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
-        const nx = Math.max(-this.root.offsetWidth + 80, Math.min((this.win.innerWidth || 1280) - 80, origLeft + dx));
-        const ny = Math.max(0, Math.min((this.win.innerHeight || 800) - 48, origTop + dy));
-        this.root.style.left = `${nx}px`;
-        this.root.style.top = `${ny}px`;
-      };
-
-      const onUp = () => {
-        if (!dragging) return;
-        dragging = false;
-        this.ctrl.host.classList.remove("ptz-dragging");
-        this.win.removeEventListener("mousemove", onMove, true);
-        this.win.removeEventListener("mouseup", onUp, true);
-      };
-
-      this.root.addEventListener("mousedown", (e) => {
+      this.root.addEventListener("pointerdown", (e) => {
         if (e.button !== 0) return;
-        const tag = (e.target && e.target.tagName || "").toLowerCase();
+        const tag = ((e.target && e.target.tagName) || "").toLowerCase();
         if (tag === "button" || tag === "textarea" || tag === "input") return;
-        dragging = true;
-        startX = e.clientX;
-        startY = e.clientY;
-        origLeft = parseInt(this.root.style.left, 10) || 0;
-        origTop = parseInt(this.root.style.top, 10) || 0;
-        this.ctrl.host.classList.add("ptz-dragging");
-        this.win.addEventListener("mousemove", onMove, true);
-        this.win.addEventListener("mouseup", onUp, true);
+        pointerId = e.pointerId;
+        dragging = false;
+        startSX = e.screenX;
+        startSY = e.screenY;
+        origX = this.screenX;
+        origY = this.screenY;
+        try {
+          this.root.setPointerCapture(pointerId);
+        } catch (_) {}
       });
+
+      this.root.addEventListener("pointermove", (e) => {
+        if (pointerId === null || e.pointerId !== pointerId) return;
+        const dx = e.screenX - startSX;
+        const dy = e.screenY - startSY;
+        if (!dragging && Math.hypot(dx, dy) < 4) return;
+        if (!dragging) {
+          dragging = true;
+          // Auto-detach scroll-follow when manually dragged so user can place card anywhere (even outside Zotero!)
+          if (this.followScroll) {
+            this.setFollowScroll(false);
+          }
+        }
+        this.screenX = Math.round(origX + dx);
+        this.screenY = Math.round(origY + dy);
+        try {
+          this.panel.moveTo(this.screenX, this.screenY);
+        } catch (_) {}
+      });
+
+      const endDrag = (e) => {
+        if (pointerId === null || (e && e.pointerId !== pointerId)) return;
+        try {
+          this.root.releasePointerCapture(pointerId);
+        } catch (_) {}
+        pointerId = null;
+        dragging = false;
+      };
+      this.root.addEventListener("pointerup", endDrag);
+      this.root.addEventListener("pointercancel", endDrag);
 
       // Ctrl+Wheel font zoom, Alt+Wheel opacity
       this.root.addEventListener(
@@ -1544,6 +1729,7 @@
         (e) => {
           if (e.ctrlKey) {
             e.preventDefault();
+            e.stopPropagation();
             const cur = getSettings().fontSize;
             const next = Math.max(11, Math.min(24, cur + (e.deltaY < 0 ? 1 : -1)));
             setPref("fontSize", next);
@@ -1551,6 +1737,7 @@
             this.showToast(`${next}px`, 800);
           } else if (e.altKey) {
             e.preventDefault();
+            e.stopPropagation();
             const cur = getSettings().opacity;
             const next = Math.max(0.45, Math.min(1.0, Math.round((cur + (e.deltaY < 0 ? 0.05 : -0.05)) * 100) / 100));
             setPref("opacity", next);
@@ -1561,158 +1748,166 @@
         { passive: false }
       );
 
-      // Right-click PureRef context menu
+      // Native XUL right-click context menu (works even outside Zotero window!)
       this.root.addEventListener("contextmenu", (e) => {
-        if ((e.target && e.target.tagName || "").toLowerCase() === "textarea") return;
+        if (((e.target && e.target.tagName) || "").toLowerCase() === "textarea") return;
         e.preventDefault();
         e.stopPropagation();
-        this._openContextMenu(e.clientX, e.clientY);
+        this._openContextMenu(e.screenX, e.screenY);
       });
     }
 
-    _createMenu(x, y) {
-      this.ctrl.closeMenu();
-      const menu = this.ctrl.el("div", "ptz-menu");
-      if (getSettings().theme === "dark") menu.classList.add("ptz-dark");
-      this.ctrl.host.appendChild(menu);
-      this.ctrl.activeMenu = menu;
-
-      const winW = this.win.innerWidth || 1280;
-      const winH = this.win.innerHeight || 800;
-      menu.style.left = `${Math.max(8, Math.min(winW - 230, x))}px`;
-      menu.style.top = `${Math.max(8, Math.min(winH - 280, y))}px`;
-      return menu;
-    }
-
-    _addMenuItem(menu, label, checked, onClick) {
-      const item = this.ctrl.el("div", "ptz-menu-item");
-      item.appendChild(this.ctrl.el("span", "", label));
-      if (checked) {
-        item.appendChild(this.ctrl.el("span", "ptz-check", "✓"));
-      }
-      item.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.ctrl.closeMenu();
-        onClick();
-      });
-      menu.appendChild(item);
-    }
-
-    _clampMenuPosition(menu, x, y) {
-      const winW = this.win.innerWidth || 1280;
-      const winH = this.win.innerHeight || 800;
-      const rect = menu.getBoundingClientRect();
-      const mw = rect.width || 220;
-      const mh = rect.height || 240;
-      const left = Math.max(8, Math.min(winW - mw - 10, x));
-      const top = y + mh > winH - 12 ? Math.max(8, y - mh - 6) : Math.max(8, y);
-      menu.style.left = `${left}px`;
-      menu.style.top = `${top}px`;
-    }
-
-    _openModelMenu(x, y) {
-      const menu = this._createMenu(x, y);
-      menu.appendChild(this.ctrl.el("div", "ptz-menu-section", t("选择本地模型（保留对比标签）", "Local Models (Compare Tabs)")));
+    _openModelMenu(screenX, screenY) {
       const models = this.ctrl.manager.getModels(this.activeModel);
-      for (const m of models) {
-        this._addMenuItem(menu, m, m === this.activeModel, () => {
-          setPref("model", m);
-          if (this.cache.has(m)) {
-            const hit = this.cache.get(m);
-            this.activeModel = m;
-            this.chipModel.textContent = `${m} ▾`;
-            this.currentText = hit.text;
-            this._renderParagraphs(hit.text, false);
-            this.statusEl.textContent = hit.status;
-            this._renderTabs();
-          } else {
-            this.translate(m, this.activeStyle);
-          }
-        });
-      }
-      menu.appendChild(this.ctrl.el("div", "ptz-menu-sep"));
-      this._addMenuItem(menu, t("刷新模型列表", "Refresh Model List"), false, () => {
-        this.ctrl.manager.refreshModels(this.ctrl);
-        this.showToast(t("已刷新模型列表", "Model list refreshed"));
-      });
-      this._clampMenuPosition(menu, x, y);
+      const items = [
+        { header: t("选择本地模型（保留对比标签）", "Local Models (Compare Tabs)") },
+        ...models.map((m) => ({
+          label: m,
+          checkable: true,
+          checked: m === this.activeModel,
+          onClick: () => {
+            setPref("model", m);
+            if (this.cache.has(m)) {
+              const hit = this.cache.get(m);
+              this.activeModel = m;
+              this.chipModel.textContent = `${m} ▾`;
+              this.currentText = hit.text;
+              this._renderParagraphs(hit.text, false);
+              this.statusEl.textContent = hit.status;
+              this._renderTabs();
+            } else {
+              this.translate(m, this.activeStyle);
+            }
+          },
+        })),
+        { separator: true },
+        {
+          label: t("刷新模型列表", "Refresh Model List"),
+          onClick: () => {
+            this.ctrl.manager.refreshModels(this.ctrl);
+            this.showToast(t("已刷新模型列表", "Model list refreshed"));
+          },
+        },
+      ];
+      this.ctrl.openNativeMenu(screenX, screenY, items);
     }
 
-    _openStyleMenu(x, y) {
-      const menu = this._createMenu(x, y);
-      menu.appendChild(this.ctrl.el("div", "ptz-menu-section", t("翻译场景风格", "Translation Scenario")));
-      for (const key of Object.keys(STYLE_META)) {
-        this._addMenuItem(menu, this._styleLabel(key), key === this.activeStyle, () => {
-          setPref("style", key);
-          this.activeStyle = key;
-          this.cache.delete(this.activeModel);
-          this.translate(this.activeModel, key);
-        });
-      }
-      this._clampMenuPosition(menu, x, y);
+    _openStyleMenu(screenX, screenY) {
+      const items = [
+        { header: t("翻译场景风格", "Translation Scenario") },
+        ...Object.keys(STYLE_META).map((key) => ({
+          label: this._styleLabel(key),
+          checkable: true,
+          checked: key === this.activeStyle,
+          onClick: () => {
+            setPref("style", key);
+            this.activeStyle = key;
+            this.cache.delete(this.activeModel);
+            this.translate(this.activeModel, key);
+          },
+        })),
+      ];
+      this.ctrl.openNativeMenu(screenX, screenY, items);
     }
 
-    _openContextMenu(x, y) {
+    _openContextMenu(screenX, screenY) {
       const cfg = getSettings();
-      const menu = this._createMenu(x, y);
+      const items = [
+        { label: t("复制译文", "Copy Translation"), onClick: () => this._copyTranslation() },
+        {
+          label: t("复制原文", "Copy Source"),
+          onClick: () => {
+            if (this.ctrl.copyText(this.sourceText)) {
+              this.showToast(t("✓ 已复制原文", "✓ Copied source"));
+            }
+          },
+        },
+        {
+          label: this.stitchArmed
+            ? t("取消跨页续接", "Cancel Stitch Mode")
+            : t("+ 续接下一段选区（跨页/跨栏）", "+ Stitch Next Selection"),
+          checkable: true,
+          checked: this.stitchArmed,
+          onClick: () => this.ctrl.setArmedStitchCard(this.stitchArmed ? null : this),
+        },
+      ];
 
-      this._addMenuItem(menu, t("复制译文", "Copy Translation"), false, () => this._copyTranslation());
-      this._addMenuItem(menu, t("复制原文", "Copy Source"), false, () => {
-        if (this.ctrl.copyText(this.sourceText)) {
-          this.showToast(t("✓ 已复制原文", "✓ Copied source"));
-        }
-      });
-      this._addMenuItem(
-        menu,
-        this.stitchArmed ? t("取消跨页续接", "Cancel Stitch Mode") : t("+ 续接下一段选区（跨页/跨栏）", "+ Stitch Next Selection"),
-        this.stitchArmed,
-        () => this.ctrl.setArmedStitchCard(this.stitchArmed ? null : this)
-      );
       if (this.stitchHistory.length > 0) {
-        this._addMenuItem(menu, t("撤回上次续接", "Undo Last Stitch"), false, () => this.undoStitch());
+        items.push({ label: t("撤回上次续接", "Undo Last Stitch"), onClick: () => this.undoStitch() });
       }
-      this._addMenuItem(menu, t("水平分栏对照原文", "Side-by-Side Compare"), this.splitOpen, () => this.toggleSplit());
+      if (this.scrollEl) {
+        items.push({
+          label: t("跟随文献段落滚动", "Follow PDF Paragraph Scroll"),
+          checkable: true,
+          checked: this.followScroll,
+          onClick: () => this.setFollowScroll(!this.followScroll),
+        });
+      }
+      items.push({
+        label: t("水平分栏对照原文", "Side-by-Side Compare"),
+        checkable: true,
+        checked: this.splitOpen,
+        onClick: () => this.toggleSplit(),
+      });
 
-      menu.appendChild(this.ctrl.el("div", "ptz-menu-sep"));
-      menu.appendChild(this.ctrl.el("div", "ptz-menu-section", t("目标语言", "Target Language")));
+      items.push({ separator: true });
+      items.push({ header: t("目标语言", "Target Language") });
       for (const code of ["auto", "zh", "en", "ja", "ko"]) {
         const meta = LANG_META[code];
-        this._addMenuItem(menu, isZhLocale() ? meta.zh : meta.en, cfg.targetLang === code, () => {
-          setPref("targetLang", code);
-          this.cache.clear();
-          this._renderTabs();
-          this.translate();
+        items.push({
+          label: isZhLocale() ? meta.zh : meta.en,
+          checkable: true,
+          checked: cfg.targetLang === code,
+          onClick: () => {
+            setPref("targetLang", code);
+            this.cache.clear();
+            this._renderTabs();
+            this.translate();
+          },
         });
       }
 
-      menu.appendChild(this.ctrl.el("div", "ptz-menu-sep"));
-      this._addMenuItem(menu, t("纯 CPU 模式（不占显存）", "CPU-Only Mode (Zero VRAM)"), cfg.cpuOnly, () => {
-        setPref("cpuOnly", !cfg.cpuOnly);
-        this.showToast(!cfg.cpuOnly ? t("已开启纯 CPU 模式", "CPU-Only enabled") : t("已恢复 GPU 加速", "GPU acceleration enabled"));
+      items.push({ separator: true });
+      items.push({
+        label: t("纯 CPU 模式（不占显存）", "CPU-Only Mode (Zero VRAM)"),
+        checkable: true,
+        checked: cfg.cpuOnly,
+        onClick: () => {
+          setPref("cpuOnly", !cfg.cpuOnly);
+          this.showToast(!cfg.cpuOnly ? t("已开启纯 CPU 模式", "CPU-Only enabled") : t("已恢复 GPU 加速", "GPU acceleration enabled"));
+        },
       });
-      this._addMenuItem(menu, t("划词自动弹出翻译", "Auto-Translate on Select"), cfg.autoPopup, () => {
-        setPref("autoPopup", !cfg.autoPopup);
-        this.showToast(!cfg.autoPopup ? t("已开启划词自动翻译", "Auto-translate enabled") : t("已切换为点击「译」触发", "Click button to translate"));
+      items.push({
+        label: t("划词自动弹出翻译", "Auto-Translate on Select"),
+        checkable: true,
+        checked: cfg.autoPopup,
+        onClick: () => {
+          setPref("autoPopup", !cfg.autoPopup);
+          this.showToast(!cfg.autoPopup ? t("已开启划词自动翻译", "Auto-translate enabled") : t("已切换为点击「译」触发", "Click button to translate"));
+        },
       });
-      this._addMenuItem(
-        menu,
-        cfg.theme === "dark" ? t("切换浅色纸张主题", "Switch to Warm Paper Theme") : t("切换深色 PureRef 主题", "Switch to Dark Charcoal Theme"),
-        false,
-        () => {
+      items.push({
+        label:
+          cfg.theme === "dark"
+            ? t("切换浅色纸张主题", "Switch to Warm Paper Theme")
+            : t("切换深色 PureRef 主题", "Switch to Dark Charcoal Theme"),
+        onClick: () => {
           setPref("theme", cfg.theme === "dark" ? "light" : "dark");
           this.ctrl.syncAllCardsAppearance();
-        }
-      );
-      this._addMenuItem(menu, t("配置本地服务地址…", "Configure Local Server URL…"), false, () => {
-        this.ctrl.promptServerUrl();
+        },
+      });
+      items.push({
+        label: t("配置本地服务地址…", "Configure Local Server URL…"),
+        onClick: () => this.ctrl.promptServerUrl(),
       });
 
-      menu.appendChild(this.ctrl.el("div", "ptz-menu-sep"));
-      this._addMenuItem(menu, t("关闭当前卡片", "Close Card"), false, () => this.ctrl.closeCard(this));
+      items.push({ separator: true });
+      items.push({ label: t("关闭当前卡片", "Close Card"), onClick: () => this.ctrl.closeCard(this) });
       if (this.ctrl.cards.length > 1) {
-        this._addMenuItem(menu, t("关闭全部卡片", "Close All Cards"), false, () => this.ctrl.closeAllCards());
+        items.push({ label: t("关闭全部卡片", "Close All Cards"), onClick: () => this.ctrl.closeAllCards() });
       }
-      this._clampMenuPosition(menu, x, y);
+
+      this.ctrl.openNativeMenu(screenX, screenY, items);
     }
 
     destroy() {
@@ -1721,9 +1916,19 @@
           this.abortCtrl.abort();
         } catch (_) {}
       }
+      if (this.scrollEl) {
+        try {
+          this.scrollEl.removeEventListener("scroll", this._onScroll);
+        } catch (_) {}
+      }
       if (this._toastTimer) this.win.clearTimeout(this._toastTimer);
-      if (this.root && this.root.parentNode) {
-        this.root.parentNode.removeChild(this.root);
+      if (this.panel) {
+        try {
+          this.panel.hidePopup();
+        } catch (_) {}
+        if (this.panel.parentNode) {
+          this.panel.parentNode.removeChild(this.panel);
+        }
       }
     }
   }
@@ -1731,7 +1936,7 @@
   class PureTranslateManager {
     constructor() {
       this.pluginID = typeof pluginID !== "undefined" ? pluginID : "puretranslate@yeyixuan.github.io";
-      this.controllers = new Map(); // window -> WindowController
+      this.controllers = new Map();
       this.installedModels = [];
       this._readerHandler = null;
     }
@@ -1754,7 +1959,6 @@
     async startup({ id }) {
       if (id) this.pluginID = id;
 
-      // Register native Zotero 7-10 PDF/EPUB Reader selection popup hook
       this._readerHandler = (event) => {
         try {
           const doc = event.doc;
@@ -1762,7 +1966,6 @@
             (doc && doc.defaultView && doc.defaultView.top) ||
             Zotero.getMainWindow();
           if (mainWin && !this.controllers.has(mainWin)) {
-            // Support detached standalone Zotero reader windows lazily
             this.onMainWindowLoad(mainWin);
             mainWin.addEventListener("unload", () => this.onMainWindowUnload(mainWin), { once: true });
           }
@@ -1779,7 +1982,6 @@
         Zotero.Reader.registerEventListener("renderTextSelectionPopup", this._readerHandler, this.pluginID);
       }
 
-      // Attach to already-open main windows (hot-install without restart)
       const wins = Zotero.getMainWindows ? Zotero.getMainWindows() : [];
       for (const win of wins) {
         this.onMainWindowLoad(win);
