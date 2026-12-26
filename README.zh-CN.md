@@ -99,7 +99,7 @@ cd PureTranslate
 
 ### 3. 安装 Zotero 插件（支持 Zotero 7 / 8 / 9 / 10）
 > **方案一：安装 PureTranslate for Zotero 独立插件（推荐）**
-1. 从 [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) 下载 `PureTranslate-zotero-v0.5.0.xpi`（或本地运行 `.venv\Scripts\python.exe scripts\package_zotero.py` 生成）。
+1. 从 [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) 下载 `PureTranslate-zotero-v0.5.3.xpi`（或本地运行 `.venv\Scripts\python.exe scripts\package_zotero.py` 生成）。
 2. 打开 Zotero → **工具（Tools）→ 插件（Plugins）** → 点击右上角齿轮 → **Install Plugin From File…**（或直接把 `.xpi` 拖进插件窗口）。
 3. 在 PDF / EPUB 中划选英文段落点击 **`译`** 即可弹出 PureRef 浮窗（或在文献列表右键点击 **PureTranslate: 翻译标题与摘要**）。
 4. **跨页 / 跨栏续接**：遇到跨页断句时，先翻译前半段 → 点卡片右上角 **`+ 续接`** → 翻到下一页划选后半段，插件会自动修复断词连字符、合并整句并原地重新译出（支持右键撤回续接）。

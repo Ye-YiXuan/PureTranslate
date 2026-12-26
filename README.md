@@ -95,7 +95,7 @@ Launch silently to the system tray:
 
 ### 3. Install PureTranslate for Zotero (Zotero 7 / 8 / 9 / 10)
 > **Option A — Standalone PureRef Zotero Plugin (Recommended)**:
-1. Download `PureTranslate-zotero-v0.5.0.xpi` from [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) (or run `.venv\Scripts\python.exe scripts\package_zotero.py` locally).
+1. Download `PureTranslate-zotero-v0.5.3.xpi` from [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) (or run `.venv\Scripts\python.exe scripts\package_zotero.py` locally).
 2. Open Zotero → **Tools → Plugins** → click the gear icon → **Install Plugin From File…** (or drag the `.xpi` directly into the Plugins window).
 3. Select text in any PDF/EPUB and click **`译`** (or right-click a library item → **PureTranslate: Translate Title & Abstract**).
 4. **Cross-page / cross-column stitching**: click **`+ Stitch`** on an open card, flip to the next page/column and select the continuation — PureTranslate merges hyphenated words and re-translates the unified paragraph in place.
