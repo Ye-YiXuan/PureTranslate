@@ -6,7 +6,7 @@
 零订阅 · 零额度限制 · 零冗余边框
 
 [![Version](https://img.shields.io/badge/version-v0.5.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate/releases)
-[![License](https://img.shields.io/badge/license-MIT-10b981?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT--NC-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--10-38bdf8?style=flat-square)](#)
 
 [English](README.md) | 简体中文
@@ -171,4 +171,4 @@ cd PureTranslate
 
 ## 开源协议
 
-本项目基于 [MIT License](LICENSE) 开源。
+本项目基于 [MIT Non-Commercial License (MIT-NC)](LICENSE) 协议开源：允许免费用于个人学习、科研、教学等非商业用途；任何商业用途（含打包售卖、付费 API / SaaS 封装等）须提前获得作者书面授权。

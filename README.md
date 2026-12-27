@@ -6,7 +6,7 @@
 Zero subscriptions. Zero API limits. Zero visual clutter.
 
 [![Version](https://img.shields.io/badge/version-v0.5.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate/releases)
-[![License](https://img.shields.io/badge/license-MIT-10b981?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT--NC-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--10-38bdf8?style=flat-square)](#)
 
 English | [简体中文](README.zh-CN.md)
@@ -29,19 +29,19 @@ English | [简体中文](README.zh-CN.md)
 ## Demos
 
 ### 1. Desktop Screen Translation, `Space` Peek & Side-by-Side Comparison (`Alt + Q`)
-![Desktop PureRef Card Demo](docs/assets/demo-desktop.gif)
+![Desktop PureRef Card Demo](docs/assets/demo-desktop-en.gif)
 
-### 2. Zotero 7–10 — Cross-Page Stitching (`+ 续接`), Scroll-Follow & Horizontal Split
-![Zotero Cross-Page Stitching Demo](docs/assets/demo-zotero-stitch.gif)
+### 2. Zotero 7–10 — Cross-Page Stitching (`+ Stitch`), Scroll-Follow & Horizontal Split
+![Zotero Cross-Page Stitching Demo](docs/assets/demo-zotero-stitch-en.gif)
 
 ### 3. Same-Card Multi-Model Compare Tabs & Live Typography / 5-Theme Studio
-![Typography and Multi-Model Studio Demo](docs/assets/demo-typography-models.gif)
+![Typography and Multi-Model Studio Demo](docs/assets/demo-typography-models-en.gif)
 
 ### 4. Real-Time System Audio Live Subtitles (`Alt + A`)
-![Audio Live Subtitle Demo](docs/assets/demo-audio-subtitle.gif)
+![Audio Live Subtitle Demo](docs/assets/demo-audio-subtitle-en.gif)
 
 ### 5. Browser Extension — Scroll-Ahead Immersive Bilingual Translation (`Alt + B`)
-![Browser Bilingual Demo](docs/assets/demo-web-bilingual.gif)
+![Browser Bilingual Demo](docs/assets/demo-web-bilingual-en.gif)
 
 ---
 
@@ -49,7 +49,7 @@ English | [简体中文](README.zh-CN.md)
 
 - **PureRef-Style Borderless Cards**: No permanent title bars or bulky forms. Content-fit auto-sizing from a compact single-word pill (`140×74`) to a breathable editorial paragraph.
 - **Full Typography & 5-Theme Studio (Desktop + Browser + Zotero)**: Built-in live **Appearance & Typography** panel across all three clients — pair separate **Latin/digit & CJK fonts** (auto-enumerates installed system fonts on Windows with smart cross-platform fallbacks, never requiring any single font), tune **font size, line height, letter spacing, paragraph gap, max card width, opacity, and CJK-Latin auto-spacing (Pangu)** across **5 eye-friendly themes** (`Warm Paper`, `Pure White`, `Warm Sepia`, `PureRef Dark`, `Midnight Black`).
-- **Zero-Squish Source Comparison**: Hold **`Space`** for Lightroom-style in-place original preview, click **`对照 / Split`** to expand a horizontal side-by-side split pane, or spawn an independent **PureRef image sticker** (zoomable/draggable).
+- **Zero-Squish Source Comparison**: Hold **`Space`** for Lightroom-style in-place original preview, click **`Split`** to expand a horizontal side-by-side split pane, or spawn an independent **PureRef image sticker** (zoomable/draggable).
 - **PureTranslate for Zotero (`Zotero 7–10`)**:
   - Smartly places PureRef cards to the left or right of the selected paragraph without covering what you are reading, with **60fps PDF scroll-following** (`Follow` / `Float`).
   - **Cross-Page & Cross-Column Stitching (`+ Stitch`)**: Select fragment 1 → click `+ Stitch` → flip to the next page/column and select fragment 2 → automatically repairs PDF line-end hyphens (`paral-\nlelization`) and re-translates the unified paragraph in place (with Undo).
@@ -112,7 +112,7 @@ Launch silently to the system tray:
 #### Option A — Standalone PureRef Zotero Plugin (Recommended)
 1. Download `PureTranslate-zotero-v0.5.3.xpi` from [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) (or run `.venv\Scripts\python.exe scripts\package_zotero.py` locally).
 2. Open Zotero → **Tools → Plugins** → drag `PureTranslate-zotero-v0.5.3.xpi` directly into the Plugins window (or click the gear icon → **Install Plugin From File…**).
-3. Open any PDF/EPUB, select text, and click **`译`** (or use the blue **`译`** button on the reader toolbar for settings & **🎨 Appearance & Typography**).
+3. Open any PDF/EPUB, select text, and click **`PT`** (or use the blue **`PT`** button on the reader toolbar for settings & **Appearance & Typography**).
 4. **Cross-page / cross-column stitching**: click **`+ Stitch`** on an open card, flip to the next page/column and select the continuation — PureTranslate repairs hyphenated words and re-translates in place.
 5. **Pop out outside Zotero**: click **`↗ Pop`** (with PureTranslate Desktop running) to detach the card onto your desktop or second monitor.
 
@@ -204,4 +204,4 @@ PureTranslate/
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT Non-Commercial License (MIT-NC)](LICENSE) — free for personal, academic, educational, and non-commercial use; commercial use requires prior written permission.
