@@ -7,7 +7,7 @@ Zero subscriptions. Zero API limits. Zero visual clutter.
 
 [![Version](https://img.shields.io/badge/version-v0.5.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate/releases)
 [![CI](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml/badge.svg)](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-MIT--NC-10b981?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/license-GPL--3.0-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--10-38bdf8?style=flat-square)](#)
 
 English | [简体中文](README.zh-CN.md)
@@ -205,4 +205,4 @@ PureTranslate/
 
 ## License
 
-Released under the [MIT Non-Commercial License (MIT-NC)](LICENSE) — free for personal, academic, educational, and non-commercial use; commercial use requires prior written permission.
+Released under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE). You are free to use, modify, and redistribute this software under the terms of the GPL-3.0; any derivative or redistributed version must also be open-sourced under GPL-3.0.

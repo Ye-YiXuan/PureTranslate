@@ -7,7 +7,7 @@
 
 [![Version](https://img.shields.io/badge/version-v0.5.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate/releases)
 [![CI](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml/badge.svg)](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-MIT--NC-10b981?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/license-GPL--3.0-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--10-38bdf8?style=flat-square)](#)
 
 [English](README.md) | 简体中文
@@ -172,4 +172,4 @@ cd PureTranslate
 
 ## 开源协议
 
-本项目基于 [MIT Non-Commercial License (MIT-NC)](LICENSE) 协议开源：允许免费用于个人学习、科研、教学等非商业用途；任何商业用途（含打包售卖、付费 API / SaaS 封装等）须提前获得作者书面授权。
+本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 协议开源：你可以自由使用、修改与分发本项目，任何基于本项目的二次修改或打包分发版本都必须同样遵循 GPL-3.0 开源。
