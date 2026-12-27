@@ -1521,6 +1521,9 @@
       this.left = (placement && placement.left) || 80;
       this.top = (placement && placement.top) || 80;
       this.scrollEl = (placement && placement.scrollEl) || null;
+      this.reader = (placement && placement.reader) || null;
+      this.annotationSeed = (placement && placement.annotationSeed) || null;
+      this.savedAnnotationKey = (this.annotationSeed && (this.annotationSeed.key || this.annotationSeed.id)) || null;
       this.followScroll = Boolean(placement && placement.followScroll && this.scrollEl);
       this._lastScrollTop = this.scrollEl ? this.scrollEl.scrollTop : 0;
       this._lastScrollLeft = this.scrollEl ? this.scrollEl.scrollLeft : 0;
@@ -1574,6 +1577,13 @@
         this._copyTranslation();
       });
 
+      this.btnSaveNote = o.el("button", "ptz-pill-btn", t("存批注", "Save"));
+      this.btnSaveNote.title = t("将译文保存为 Zotero 文献批注（可在左侧批注栏查看与导出）", "Save translation into a native Zotero PDF annotation comment");
+      this.btnSaveNote.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.saveToZoteroAnnotation();
+      });
+
       this.btnStitch = o.el("button", "ptz-pill-btn", t("+ 续接", "+ Stitch"));
       this.btnStitch.title = t("跨页/跨栏续接下一段选区", "Stitch next selection across pages/columns");
       this.btnStitch.addEventListener("click", (e) => {
@@ -1609,6 +1619,7 @@
 
       if (this.scrollEl) this.topPill.appendChild(this.btnFollow);
       this.topPill.appendChild(this.btnCopy);
+      if (this.reader && this.annotationSeed) this.topPill.appendChild(this.btnSaveNote);
       this.topPill.appendChild(this.btnStitch);
       this.topPill.appendChild(this.btnSplit);
       this.topPill.appendChild(this.btnPopOut);
@@ -1817,6 +1828,61 @@
       if (!txt) return;
       if (copyStringToClipboard(this.win, txt)) {
         this.showToast(t("✓ 已复制译文", "✓ Copied translation"));
+      }
+    }
+
+    async saveToZoteroAnnotation() {
+      const translation = (this.currentText || "").trim();
+      if (!translation) {
+        this.showToast(t("请等待翻译完成后再存为批注", "Wait for translation before saving"));
+        return;
+      }
+      if (!this.reader || !this.annotationSeed) {
+        this.showToast(t("当前卡片未关联 PDF 选区位置", "No PDF selection position linked"));
+        return;
+      }
+      try {
+        const attachment =
+          this.reader._item ||
+          (this.reader.itemID && Zotero.Items && (await Zotero.Items.getAsync(this.reader.itemID)));
+        if (!attachment || !attachment.libraryID) {
+          this.showToast(t("无法定位当前 PDF 附件条目", "Cannot locate attachment item"));
+          return;
+        }
+        const isUpdate = Boolean(this.savedAnnotationKey);
+        const key =
+          this.savedAnnotationKey ||
+          (Zotero.DataObjectUtilities && Zotero.DataObjectUtilities.generateKey
+            ? Zotero.DataObjectUtilities.generateKey()
+            : Math.random().toString(36).slice(2, 10).toUpperCase());
+
+        const seed = this.annotationSeed;
+        const json = {
+          key,
+          type: seed.type || "highlight",
+          authorName: seed.authorName || "",
+          text: this.sourceText,
+          comment: translation,
+          color: seed.color || "#2ea8e5",
+          pageLabel: seed.pageLabel || "",
+          sortIndex: seed.sortIndex || "",
+          position: seed.position || {},
+          isExternal: Boolean(seed.isExternal),
+          tags: Array.isArray(seed.tags) ? seed.tags : [],
+        };
+
+        await Zotero.Annotations.saveFromJSON(attachment, json);
+        this.savedAnnotationKey = key;
+        this.btnSaveNote.classList.add("ptz-active");
+        this.btnSaveNote.textContent = t("已存批注", "Saved");
+        this.showToast(
+          isUpdate
+            ? t("✓ 已更新 Zotero 批注译文", "✓ Updated Zotero annotation")
+            : t("✓ 已存为 Zotero 高亮批注", "✓ Saved to Zotero annotation")
+        );
+      } catch (err) {
+        if (Zotero.logError) Zotero.logError(err);
+        this.showToast(t("保存批注失败（详见 Zotero 错误控制台）", "Failed to save annotation"));
       }
     }
 
@@ -2102,6 +2168,16 @@
             }
           },
         },
+        ...(this.reader && this.annotationSeed
+          ? [
+              {
+                label: this.savedAnnotationKey
+                  ? t("更新 Zotero 批注译文", "Update Zotero Annotation")
+                  : t("存为 Zotero 文献批注", "Save to Zotero Annotation"),
+                onClick: () => this.saveToZoteroAnnotation(),
+              },
+            ]
+          : []),
         {
           label: t("↗ 弹出为桌面独立窗（可放 Zotero 窗外）", "↗ Pop Out to Desktop Card"),
           onClick: async () => {
@@ -2359,7 +2435,7 @@
       if (id) this.pluginID = id;
       this.refreshModels();
 
-      this._selectionHandler = ({ doc, params, append }) => {
+      this._selectionHandler = ({ reader, doc, params, append }) => {
         try {
           const rawText = (params && params.annotation && params.annotation.text) || (params && params.text) || "";
           const cleaned = cleanPdfText(rawText);
@@ -2375,6 +2451,22 @@
             ov.bringToFront(target);
             return;
           }
+
+          const annotationSeed =
+            params && params.annotation
+              ? {
+                  id: params.annotation.id || null,
+                  key: params.annotation.key || params.annotation.id || null,
+                  type: params.annotation.type || "highlight",
+                  color: params.annotation.color || "#2ea8e5",
+                  pageLabel: params.annotation.pageLabel || "",
+                  sortIndex: params.annotation.sortIndex || "",
+                  position: params.annotation.position || {},
+                  authorName: params.annotation.authorName || "",
+                  isExternal: Boolean(params.annotation.isExternal),
+                  tags: Array.isArray(params.annotation.tags) ? params.annotation.tags : [],
+                }
+              : null;
 
           const btn = doc.createElement("button");
           btn.type = "button";
@@ -2396,6 +2488,8 @@
             ev.preventDefault();
             ev.stopPropagation();
             const placement = ov.computeSmartPlacement(btn, cleaned.length);
+            placement.reader = reader;
+            placement.annotationSeed = annotationSeed;
             ov.openCard(cleaned, placement);
           });
           if (typeof append === "function") append(btn);
@@ -2407,6 +2501,8 @@
             ov._lastAutoTs = now;
             ov.win.setTimeout(() => {
               const placement = ov.computeSmartPlacement(btn, cleaned.length);
+              placement.reader = reader;
+              placement.annotationSeed = annotationSeed;
               ov.openCard(cleaned, placement);
             }, 40);
           }

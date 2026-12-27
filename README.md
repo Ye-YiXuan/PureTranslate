@@ -6,6 +6,7 @@
 Zero subscriptions. Zero API limits. Zero visual clutter.
 
 [![Version](https://img.shields.io/badge/version-v0.5.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate/releases)
+[![CI](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml/badge.svg)](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT--NC-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--10-38bdf8?style=flat-square)](#)
 
@@ -53,7 +54,7 @@ English | [简体中文](README.zh-CN.md)
 - **PureTranslate for Zotero (`Zotero 7–10`)**:
   - Smartly places PureRef cards to the left or right of the selected paragraph without covering what you are reading, with **60fps PDF scroll-following** (`Follow` / `Float`).
   - **Cross-Page & Cross-Column Stitching (`+ Stitch`)**: Select fragment 1 → click `+ Stitch` → flip to the next page/column and select fragment 2 → automatically repairs PDF line-end hyphens (`paral-\nlelization`) and re-translates the unified paragraph in place (with Undo).
-  - Click **`↗ Pop`** to pop any card (including stitched text) out into a native Windows desktop PureRef window draggable outside Zotero or onto another monitor; right-click any library item to translate its **Title & Abstract**.
+  - Click **`Save`** to write the translation directly into a native Zotero PDF highlight annotation comment (updating in place if re-saved); click **`↗ Pop`** to pop any card (including stitched text) out into a native Windows desktop PureRef window draggable outside Zotero or onto another monitor; right-click any library item to translate its **Title & Abstract**.
 - **Built-In Local OpenAI-Compatible Gateway (`http://127.0.0.1:17432/v1`)**: Use PureTranslate as a zero-limit local backend for **Translate for Zotero** (auto-unwraps its default `🔤 ... 🔤` prompt delimiter) or **pdf2zh** (preserves `{v0}` formula placeholders), sharing your glossary, academic style, `think: false`, CPU-only switch, and local history.
 - **Dual Real-Time Subtitle Engines**:
   - **`Alt + A` System Audio Live Subtitles**: Windows WASAPI loopback (no virtual cable needed, auto-detects multi-channel devices like SteelSeries Sonar) → local `faster-whisper` (CPU `int8`, zero VRAM) → contextual `HY-MT1.5` streaming subtitles.
@@ -110,8 +111,8 @@ Launch silently to the system tray:
 ### 3. Install PureTranslate for Zotero (Zotero 7 / 8 / 9 / 10)
 
 #### Option A — Standalone PureRef Zotero Plugin (Recommended)
-1. Download `PureTranslate-zotero-v0.5.3.xpi` from [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) (or run `.venv\Scripts\python.exe scripts\package_zotero.py` locally).
-2. Open Zotero → **Tools → Plugins** → drag `PureTranslate-zotero-v0.5.3.xpi` directly into the Plugins window (or click the gear icon → **Install Plugin From File…**).
+1. Download `PureTranslate-zotero-v0.5.4.xpi` from [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) (or run `.venv\Scripts\python.exe scripts\package_zotero.py` locally).
+2. Open Zotero → **Tools → Plugins** → drag `PureTranslate-zotero-v0.5.4.xpi` directly into the Plugins window (or click the gear icon → **Install Plugin From File…**).
 3. Open any PDF/EPUB, select text, and click **`PT`** (or use the blue **`PT`** button on the reader toolbar for settings & **Appearance & Typography**).
 4. **Cross-page / cross-column stitching**: click **`+ Stitch`** on an open card, flip to the next page/column and select the continuation — PureTranslate repairs hyphenated words and re-translates in place.
 5. **Pop out outside Zotero**: click **`↗ Pop`** (with PureTranslate Desktop running) to detach the card onto your desktop or second monitor.

@@ -6,6 +6,7 @@
 零订阅 · 零额度限制 · 零冗余边框
 
 [![Version](https://img.shields.io/badge/version-v0.5.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate/releases)
+[![CI](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml/badge.svg)](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT--NC-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--10-38bdf8?style=flat-square)](#)
 
@@ -56,7 +57,7 @@
 - **Zotero 7–10 独立科研阅读插件（`.xpi`）**：
   - 划选段落点击 **`译`** 自动靠段落左/右侧弹出不挡正文，支持 **60fps 随 PDF 段落滚动跟随**（`跟随` / `自由` 一键切换，阅读器顶部常驻蓝色 **`译`** 设置入口）。
   - **跨页 / 跨栏无缝续接（`+ 续接`）**：先翻译前半段 → 点 **`+ 续接`** → 翻页/切栏划选后半段，自动修复 PDF 断词连字符（`paral-\nlelization` → `parallelization`）、拼接整句并原地重译（支持撤回续接）。
-  - **一键弹出窗外独立窗（`↗ 窗外`）**：联动 PureTranslate 桌面端，把当前卡片（含跨页拼接内容）弹成真正的 Windows 独立 PureRef 浮窗拖到 Zotero 窗外或副屏；文献列表右键支持一键 **翻译标题与摘要**。
+  - **一键存为 Zotero 文献批注（`存批注`）与弹出窗外（`↗ 窗外`）**：点击卡片右上角 **`存批注`**，直接将译文写入 Zotero 原生 PDF 高亮批注注释（重复保存自动原地更新不重复）；点击 **`↗ 窗外`** 可把卡片弹成桌面独立 PureRef 浮窗拖到窗外或副屏；文献列表右键支持一键 **翻译标题与摘要**。
 - **内置本地 OpenAI 兼容网关（`http://127.0.0.1:17432/v1`）**：桌面端运行时自动开放 `/v1/models` 与 `/v1/chat/completions`，可直接接入 **Translate for Zotero**（自动解包默认 `🔤 ... 🔤` 提示词）或 **pdf2zh**（自动保护 `{v0}` 公式占位符），零额度复用术语表、学术风格、关闭思考（`think: false`）、纯 CPU 模式与私密历史记录。
 - **音频听译 + OCR 双引擎实时字幕**：
   - **`Alt + A` 系统音频实时听译**：Windows 原生 WASAPI 回环监听（免虚拟声卡，自动探测 SteelSeries Sonar 等多声道播放设备）→ 本地 `faster-whisper`（纯 CPU `int8`，零显存占用）→ `HY-MT1.5` 带前文语境流式译出。
@@ -112,7 +113,7 @@ cd PureTranslate
 ### 3. 安装 Zotero 插件（支持 Zotero 7 / 8 / 9 / 10）
 
 #### 方案一：安装 PureTranslate for Zotero 独立插件（推荐）
-1. 从 [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) 下载 `PureTranslate-zotero-v0.5.3.xpi`（或本地运行 `.venv\Scripts\python.exe scripts\package_zotero.py` 生成）。
+1. 从 [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) 下载 `PureTranslate-zotero-v0.5.4.xpi`（或本地运行 `.venv\Scripts\python.exe scripts\package_zotero.py` 生成）。
 2. 打开 Zotero → **工具（Tools）→ 插件（Plugins）** → 直接把 `.xpi` 拖进插件窗口（或点右上角齿轮 → **Install Plugin From File…**）。
 3. 打开任意 PDF / EPUB，划选段落点击 **`译`** 弹出 PureRef 浮窗（顶部工具栏蓝色 **`译`** 按钮可随时打开设置与 **🎨 外观与排版自定义**）。
 4. **跨页 / 跨栏续接**：先翻译前半段 → 点 **`+ 续接`** → 翻到下一页划选后半段，自动修复断词连字符、合并整句并原地重译。
