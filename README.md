@@ -2,9 +2,9 @@
 
 # PureTranslate
 
-**Formula-Safe, Citation-Clean, 100% Local Offline Translator Suite.**
+**Local Offline Translator Suite with LaTeX Formula Preservation & Citation Filtering.**
 PureRef-style Windows Desktop · Chrome/Edge Extension · Zotero 7–11 Plugin · Local OpenAI Gateway.
-*Strip academic citation clutter before translation · Render offline LaTeX equations & copy raw LaTeX source · Zero subscriptions & zero API limits.*
+*Optional pre-translation citation filtering · Offline LaTeX math rendering & copyable LaTeX · 100% local, zero subscriptions or API limits.*
 
 [![Version](https://img.shields.io/badge/version-v0.6.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate/releases)
 [![CI](https://img.shields.io/badge/ci-passing-0284c7?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml)
@@ -17,16 +17,16 @@ English | [简体中文](README.zh-CN.md)
 
 ---
 
-## Why PureTranslate?
+## Overview & Positioning
 
-Most open-source academic translators sit at two extremes: **batch whole-PDF re-typesetters** (`pdf2zh` / `BabelDOC`, great for generating a translated PDF file, heavy for quick paragraph-by-paragraph reading) or **plain text selection popups** (`zotero-pdf-translate`, fast to trigger, but citations like `[1, 2–4]` / `(Author et al., 2023)` pollute small models and math formulas break into messy raw symbols).
+Most open-source academic translators sit at two ends of the spectrum: **batch whole-PDF re-typesetters** (`pdf2zh` / `BabelDOC`, well suited for generating a translated PDF file, though heavier for quick paragraph-by-paragraph reading) and **plain text selection popups** (`zotero-pdf-translate`, quick to trigger, where dense in-text citations like `[1, 2–4]` / `(Author et al., 2023)` can disrupt sentence flow in compact local models and math equations lose their layout).
 
-PureTranslate bridges that exact gap in **one 100% local, offline suite**:
+PureTranslate focuses on interactive paper reading between those two workflows, running **100% locally and offline**:
 
 | Capability | Plain Selection Translators | Whole-PDF Batch Tools | **PureTranslate `v0.6.0`** |
 | :--- | :---: | :---: | :---: |
 | **Instant PureRef selection / snip card** | Partial (sidebar/box) | Batch whole file | **Yes (Desktop · Browser · Zotero)** |
-| **Pre-translation smart citation stripping (`Hide` / `Dim` / `Keep`)** | Prompt hack only | Preserves verbatim | **Native diacritic-safe filter across all 3 clients + Gateway** |
+| **Pre-translation citation filtering (`Hide` / `Dim` / `Keep`)** | Prompt-based only | Preserves verbatim | **Native diacritic-safe filter across all 3 clients + Gateway** |
 | **Offline LaTeX display equations + right-aligned `(7)` + Copy LaTeX** | No | PDF layout only | **Native MathML Core + Pure-Python 2× HiDPI SVG + Copy LaTeX** |
 | **Visual Formula OCR (`∑ VLM`) for scanned / complex equations** | No | External OCR | **Built-in local VLM (`qwen3.5` / `gemma4`) + Extract LaTeX** |
 | **Cross-page stitching (`+ Stitch`), Pushpin Lock & Save-to-Annotation** | No | N/A | **Native in Zotero 7–11** |
@@ -38,7 +38,7 @@ PureTranslate bridges that exact gap in **one 100% local, offline suite**:
 | Client | Highlights | Works Standalone? |
 | :--- | :--- | :---: |
 | **Windows Desktop App** (`PySide6`) | Borderless PureRef snip cards, **2× HiDPI pure-Python SVG LaTeX math**, **`∑ VLM` visual formula OCR & Extract LaTeX**, pre-translation citation filter, two-column paper OCR, `Space` peek, horizontal split, image stickers, **WASAPI live audio subtitles**, **OCR subtitles**, private local history, live Typography Studio | Yes |
-| **Chrome / Edge Extension** (`MV3`) | Scroll-ahead (`2.2×`) citation-clean immersive bilingual pages, selection PureRef cards with **native Chromium MathML equations**, pushpin lock, Copy LaTeX, in-page snip capture, built-in DNR CORS bypass, custom typography & 5 themes | Yes *(uses local Ollama)* |
+| **Chrome / Edge Extension** (`MV3`) | Scroll-ahead (`2.2×`) citation-filtered immersive bilingual pages, selection PureRef cards with **native Chromium MathML equations**, pushpin lock, Copy LaTeX, in-page snip capture, built-in DNR CORS bypass, custom typography & 5 themes | Yes *(uses local Ollama)* |
 | **Zotero 7–11 Plugin** (`.xpi`) | PureRef cards inside PDF/EPUB Reader, **pre-translation citation filter (`Hide`/`Dim`/`Keep`)**, **native MathML display equations + Copy LaTeX**, **Pushpin lock (Blue/Grey)**, **cross-page stitching (`+ Stitch`)**, **Save-to-Annotation (`Save`)**, **desktop pop-out (`↗ Pop`)**, library abstract translation | Yes *(uses local Ollama)* |
 | **Local OpenAI Gateway** (`:17432/v1`) | Exposes `/v1/models` & `/v1/chat/completions` (SSE + JSON) with **pre-translation citation filter** & `{v0}` placeholder protection for **Translate for Zotero**, **pdf2zh**, or any OpenAI client | Runs with Desktop App |
 
@@ -46,8 +46,8 @@ PureTranslate bridges that exact gap in **one 100% local, offline suite**:
 
 ## Demos
 
-### 1. Formula-Safe & Citation-Clean Academic Translation (`v0.6.0` Highlight)
-![Formula-Safe and Citation-Clean Demo](docs/assets/demo-formula-citation-en.gif)
+### 1. LaTeX Formula Preservation, Citation Filtering & Multi-Model Compare (`v0.6.0`)
+![Formula Preservation and Citation Filtering Demo](docs/assets/demo-formula-citation-en.gif)
 
 ### 2. Desktop Screen Translation, `Space` Peek & Side-by-Side Comparison (`Alt + Q`)
 ![Desktop PureRef Card Demo](docs/assets/demo-desktop-en.gif)
@@ -70,7 +70,7 @@ PureTranslate bridges that exact gap in **one 100% local, offline suite**:
 
 - **PureRef-Style Borderless Cards**: No permanent title bars or bulky forms. Content-fit auto-sizing from a compact single-word pill (`140×74`) to a breathable editorial paragraph.
 - **Unified Academic Reading & Visual Formula Engine (Desktop + Browser + Zotero + Gateway)**:
-  - **Pre-Translation Smart Citation Filter (`Hide` / `Dim` / `Keep`)**: Automatically detects numeric brackets (`[1, 2–4]`), multi-author-year citations (`(Fabijańska et al., 2017; Poláček et al., 2023)`, diacritic-safe), Unicode superscripts (`¹⁻³`), and PDF superscripts (`observed.12–15`) while strictly protecting stats/units (`p < 0.05`, `10⁻³ m²`, `Fig. 2`, `{v0}`). Default **Hide** mode strips citations *before* calling local models so citations never pollute translations, with one-click switching to **Dim** badges or **Keep**.
+  - **Pre-Translation Citation Filter (`Hide` / `Dim` / `Keep`)**: Automatically detects numeric brackets (`[1, 2–4]`), multi-author-year citations (`(Fabijańska et al., 2017; Poláček et al., 2023)`, diacritic-safe), Unicode superscripts (`¹⁻³`), and PDF superscripts (`observed.12–15`) while preserving stats/units (`p < 0.05`, `10⁻³ m²`, `Fig. 2`, `{v0}`). Default **Hide** mode filters in-text citations *before* calling local models to keep sentence flow uninterrupted, with one-click switching to **Dim** badges or **Keep** whenever you want to cross-reference citations.
   - **100% Offline Markdown & LaTeX Formula Rendering**: Renders headings, bold/italic, code blocks, and centered display equations with right-aligned equation numbers (`(7)` / `\tag{7}`) — natively via **MathML Core** in Zotero & Chrome/Edge, and via a **zero-dependency pure-Python LaTeX → 2× HiDPI SVG engine** in Windows Desktop (`PySide6.QtSvg`).
   - **Visual Formula OCR (`∑ VLM`) & Copy LaTeX Source**: Snip any complex equation or scanned paper block on Desktop (`Alt + Q`) → click **`∑ VLM`** to transcribe & translate formulas via your local vision model (`qwen3.5:4b` / `gemma4:e4b`), or right-click **`Extract LaTeX Only`** / **`Copy LaTeX Formula Source`** across all three clients for instant Overleaf/Typora pasting.
 - **Full Typography & 5-Theme Studio (Desktop + Browser + Zotero)**: Built-in live **Appearance & Typography** panel across all three clients — pair separate **Latin/digit & CJK fonts** (auto-enumerates installed system fonts on Windows with smart cross-platform fallbacks, never requiring any single font), tune **font size, line height, letter spacing, paragraph gap, max card width, opacity, and CJK-Latin auto-spacing (Pangu)** across **5 eye-friendly themes** (`Warm Paper`, `Pure White`, `Warm Sepia`, `PureRef Dark`, `Midnight Black`).

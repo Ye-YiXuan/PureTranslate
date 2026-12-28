@@ -2,9 +2,9 @@
 
 # PureTranslate
 
-**懂公式源码、去引文污染的 100% 本地离线学术翻译套件**
-PureRef 极简交互 · Windows 桌面端 · Chrome/Edge 扩展 · Zotero 7–11 插件 · 本地 OpenAI 网关
-*译前智能剥离文献引用 · 零外网离线渲染 LaTeX 公式并一键复制源码 · 零订阅、零额度限制*
+**支持公式保留与引文过滤的本地离线翻译套件**
+PureRef 风格无边框交互 · Windows 桌面端 · Chrome/Edge 扩展 · Zotero 7–11 插件 · 本地 OpenAI 网关
+*译前可选隐藏或淡化文内引用 · 离线渲染 LaTeX 公式并支持复制源码 · 完全本地运行，无订阅与调用限制*
 
 [![Version](https://img.shields.io/badge/version-v0.6.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate/releases)
 [![CI](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml/badge.svg)](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml)
@@ -17,18 +17,18 @@ PureRef 极简交互 · Windows 桌面端 · Chrome/Edge 扩展 · Zotero 7–11
 
 ---
 
-## 为什么做 PureTranslate？（核心差异化）
+## 定位与特点
 
-目前开源学术翻译工具长期存在两极断层：**整篇 PDF 重排派**（如 `pdf2zh` / `BabelDOC`，适合批量生成译后 PDF，但精读时偏重且原样保留密集引文）；**普通划词派**（如 `zotero-pdf-translate`，触发快但公式常被压成乱码，且 `[1, 2–4]` / `(Author et al., 2023)` 极易污染本地小模型的译文）。
+现有开源学术翻译工具主要分为两类：**整篇 PDF 重排工具**（如 `pdf2zh` / `BabelDOC`，适合批量输出译后文档，但在逐段精读时流程偏重）；**常规划词工具**（如 `zotero-pdf-translate`，触发快捷，但数学公式往往难以保持结构，且密集的 `[1, 2–4]` / `(Author et al., 2023)` 引文容易打断本地小模型的断句与译文连贯性）。
 
-**PureTranslate `v0.6.0`** 专门打通中间最痛的科研精读空白点：
+**PureTranslate `v0.6.0`** 专注于两者之间的论文精读场景：
 
-| 核心能力 | 普通划词翻译插件 | 整篇 PDF 批量重排 | **PureTranslate `v0.6.0`** |
+| 核心能力 | 常规划词翻译插件 | 整篇 PDF 批量重排 | **PureTranslate `v0.6.0`** |
 | :--- | :---: | :---: | :---: |
-| **PureRef 极简随划随看浮窗** | 侧边栏/割裂弹窗 | 批量生成新文件 | **三端统一（桌面 · 浏览器 · Zotero）** |
-| **译前智能文献引用去噪（`隐藏`/`淡化`/`保留`）** | 仅靠 Prompt 碰运气 | 原样保留 | **原生引文识别引擎（兼容东欧拆分重音符 `Polaˇcek`），三端 + 网关全覆盖** |
-| **离线 LaTeX 块级公式 + 右对齐 `(7)` + 复制源码** | 无 | 仅限 PDF 版面 | **原生 MathML Core + 纯 Python 2× HiDPI SVG + 一键复制 LaTeX 源码** |
-| **复杂/扫描版公式视觉识别（`∑ VLM`）** | 无 | 需外接 OCR | **内置本地 VLM 视觉公式翻译 + 纯 LaTeX 源码提取** |
+| **PureRef 极简随划随看浮窗** | 侧边栏/独立弹窗 | 批量生成新文件 | **三端统一（桌面 · 浏览器 · Zotero）** |
+| **译前文内引用过滤（`隐藏`/`淡化`/`保留`）** | 需依赖 Prompt 约束 | 原样保留 | **原生引文识别规则（兼容东欧拆分重音符 `Polaˇcek`），三端 + 网关全覆盖** |
+| **离线 LaTeX 块级公式 + 右对齐 `(7)` + 复制公式** | 无 | 仅限 PDF 版面 | **原生 MathML Core + 纯 Python 2× HiDPI SVG + 一键复制 LaTeX** |
+| **复杂/扫描版公式视觉识别（`∑ VLM`）** | 无 | 需外接 OCR | **内置本地 VLM 视觉公式翻译 + 纯 LaTeX 提取** |
 | **跨页续接（`+ 续接`）、蓝/灰图钉锁与一键存批注** | 无 | 不适用 | **Zotero 7–11 原生集成** |
 
 ---
@@ -37,17 +37,17 @@ PureRef 极简交互 · Windows 桌面端 · Chrome/Edge 扩展 · Zotero 7–11
 
 | 端侧组件 | 核心亮点 | 可独立使用？ |
 | :--- | :--- | :---: |
-| **Windows 桌面端**（`PySide6`） | PureRef 无边框截屏浮窗、**纯 Python 2× HiDPI SVG 离线公式渲染**、**`∑ VLM` 视觉公式识别与提取 LaTeX**、译前引文去噪、双栏论文 OCR、`Space` 原位闪看、左右分栏、原图贴纸、**WASAPI 音频听译**、**OCR 追字幕**、私密历史、实时排版工坊 | ✅ 是 |
-| **Chrome / Edge 扩展**（`MV3`） | 向下预译 `2.2` 屏**去引文沉浸式双语**、划词 PureRef 浮窗（**原生 Chromium MathML 公式** + 图钉锁定 + 复制 LaTeX）、网页框选截屏、内置 DNR 零跨域直连 Ollama、5 套护眼主题与排版自定义 | ✅ 是 *（直连本机 Ollama）* |
-| **Zotero 7–11 插件**（`.xpi`） | PDF/EPUB 阅读器内 PureRef 浮窗、**译前引文去噪（隐藏/淡化/保留）**、**原生 MathML 独立公式块 + 复制 LaTeX**、**蓝/灰图钉防误拖**、**跨页续接（`+ 续接`）**、**一键存批注（`存批注`）**、**弹出窗外（`↗ 窗外`）**、右键译标题摘要 | ✅ 是 *（直连本机 Ollama）* |
-| **本地 OpenAI 网关**（`:17432/v1`） | 开放 `/v1/models` 与 `/v1/chat/completions`（流式+非流式），内置**译前引文去噪**与 `{v0}` 公式占位符保护，可直接接入 **Translate for Zotero**、**pdf2zh** 等任意 OpenAI 客户端 | 随桌面端自动启动 |
+| **Windows 桌面端**（`PySide6`） | PureRef 无边框截屏浮窗、**纯 Python 2× HiDPI SVG 离线公式渲染**、**`∑ VLM` 视觉公式识别与提取 LaTeX**、译前引文过滤、双栏论文 OCR、`Space` 原位闪看、左右分栏、原图贴纸、**WASAPI 音频听译**、**OCR 追字幕**、私密历史、实时排版工坊 | ✅ 是 |
+| **Chrome / Edge 扩展**（`MV3`） | 向下预译 `2.2` 屏**支持引文过滤的沉浸式双语**、划词 PureRef 浮窗（**原生 Chromium MathML 公式** + 图钉锁定 + 复制 LaTeX）、网页框选截屏、内置 DNR 零跨域直连 Ollama、5 套护眼主题与排版自定义 | ✅ 是 *（直连本机 Ollama）* |
+| **Zotero 7–11 插件**（`.xpi`） | PDF/EPUB 阅读器内 PureRef 浮窗、**译前引文过滤（隐藏/淡化/保留）**、**原生 MathML 独立公式块 + 复制 LaTeX**、**蓝/灰图钉防误拖**、**跨页续接（`+ 续接`）**、**一键存批注（`存批注`）**、**弹出窗外（`↗ 窗外`）**、右键译标题摘要 | ✅ 是 *（直连本机 Ollama）* |
+| **本地 OpenAI 网关**（`:17432/v1`） | 开放 `/v1/models` 与 `/v1/chat/completions`（流式+非流式），内置**译前引文过滤**与 `{v0}` 公式占位符保护，可直接接入 **Translate for Zotero**、**pdf2zh** 等任意 OpenAI 客户端 | 随桌面端自动启动 |
 
 ---
 
 ## 效果演示
 
-### 1. 公式源码保留 + 译前智能引文去噪 + 多模型无重叠对比（`v0.6.0` 核心亮点）
-![公式保留与引文去噪演示](docs/assets/demo-formula-citation.gif)
+### 1. 公式保留、文内引用过滤与多模型对比（`v0.6.0`）
+![公式保留与引文过滤演示](docs/assets/demo-formula-citation.gif)
 
 ### 2. 桌面截屏翻译、`Space` 闪看与左右并排对照（`Alt + Q`）
 ![桌面 PureRef 卡片演示](docs/assets/demo-desktop.gif)
@@ -70,7 +70,7 @@ PureRef 极简交互 · Windows 桌面端 · Chrome/Edge 扩展 · Zotero 7–11
 
 - **PureRef 极简无边框卡片**：去掉所有常驻标题栏与冗余表单；窗口紧贴内容自动伸缩（单词可缩至 `140×74`，长段优雅收束在黄金行宽）。
 - **全三端统一的学术精读与视觉公式引擎（桌面端 + 浏览器 + Zotero + 本地网关）**：
-  - **译前智能文献引用去噪（`隐藏引用` / `淡化角标` / `原样保留`）**：三端与网关共用同一套引文识别规则（兼容方括号 `[1, 2–4]`、多作者年份 `(Fabijańska et al., 2017; Poláček et al., 2023)`、PDF.js 拆分音调符、全半角括号与上角标，严格保护统计值/单位/图表编号与 `{v0}` 占位符）。默认 **隐藏引用** 在发往模型前直接剥离引文，彻底杜绝小模型翻译污染。
+  - **译前文内引用过滤（`隐藏引用` / `淡化角标` / `原样保留`）**：三端与网关共用同一套引文识别规则（兼容方括号 `[1, 2–4]`、多作者年份 `(Fabijańska et al., 2017; Poláček et al., 2023)`、PDF.js 拆分音调符、全半角括号与上角标，同时保留统计值/单位/图表编号与 `{v0}` 占位符）。默认 **隐藏引用** 会在发送至模型前过滤文内引用，减少长串引用对断句与译文连贯性的干扰；需要定位出处时可随时切换为 **淡化角标** 或 **原样保留**。
   - **100% 离线 Markdown + LaTeX 块级公式排版**：Zotero 与浏览器使用原生 **MathML Core**，Windows 桌面端采用**零新增依赖的纯 Python LaTeX → 2× HiDPI SVG 矢量引擎**，自动将独立长公式居中成块并把编号 `(7)` / `\tag{7}` 浅灰右对齐抽离正文。
   - **本地 VLM 视觉公式识别（`∑ VLM`）与一键复制 LaTeX**：桌面端截屏（`Alt + Q`）遇到扫描版或复杂二维公式时，点击卡片 **`∑ VLM`** 直接调用本机视觉模型（`qwen3.5:4b` / `gemma4:e4b`）输出带公式的中文译文，或右键 **`提取截图 LaTeX 公式`** / **`复制 LaTeX 公式源码`** 直接粘贴至 Overleaf / Typora。
 - **全三端高度自定义排版与 5 套护眼主题（桌面端 + 浏览器 + Zotero）**：三端均内置实时预览的 **🎨 外观与排版自定义** 面板——支持自由搭配 **中文字体 + 英文/数字字体**（桌面端自动枚举系统全部已装字体，无鸿蒙字体也可自由挑选思源黑体 / 微软雅黑 / 霞鹜文楷 / Inter / Georgia 等，并自带跨平台智能回退），自由调节 **字号、行间距、字间距、段间距、卡片最大宽、透明度与盘古之白开关**，提供 5 套护眼主题（`温润纸白` / `纯白极简` / `护眼米黄` / `PureRef 暗灰` / `深夜纯黑`）。

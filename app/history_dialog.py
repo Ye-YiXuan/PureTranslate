@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import List, Optional
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtGui import QColor, QGuiApplication, QPalette
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -78,6 +78,25 @@ class HistoryDialog(QWidget):
                 font-size: 12px;
                 color: #1e293b;
             }}
+            QComboBox QAbstractItemView {{
+                background-color: #ffffff;
+                color: #1e293b;
+                border: 1px solid rgba(15, 23, 42, 24);
+                border-radius: 6px;
+                padding: 3px;
+                selection-background-color: #eef2f6;
+                selection-color: #0f172a;
+                outline: none;
+            }}
+            QComboBox QAbstractItemView::item {{
+                color: #1e293b;
+                padding: 5px 10px;
+                min-height: 22px;
+            }}
+            QComboBox QAbstractItemView::item:selected {{
+                background-color: #eef2f6;
+                color: #0f172a;
+            }}
             QListWidget {{
                 background: #ffffff;
                 border: 1px solid rgba(15, 23, 42, 16);
@@ -138,6 +157,24 @@ class HistoryDialog(QWidget):
         self._limit_combo = QComboBox()
         for n in HISTORY_LIMIT_OPTIONS:
             self._limit_combo.addItem(str(n), n)
+        # Ensure readable dark text on light popup regardless of Windows Dark Mode
+        combo_view = self._limit_combo.view()
+        if combo_view is not None:
+            pal = combo_view.palette()
+            pal.setColor(QPalette.ColorRole.Base, QColor("#ffffff"))
+            pal.setColor(QPalette.ColorRole.Window, QColor("#ffffff"))
+            pal.setColor(QPalette.ColorRole.Text, QColor("#1e293b"))
+            pal.setColor(QPalette.ColorRole.WindowText, QColor("#1e293b"))
+            pal.setColor(QPalette.ColorRole.Highlight, QColor("#eef2f6"))
+            pal.setColor(QPalette.ColorRole.HighlightedText, QColor("#0f172a"))
+            combo_view.setPalette(pal)
+            combo_view.setStyleSheet(
+                f'QAbstractItemView {{ background-color: #ffffff; color: #1e293b; '
+                f'font-family: "{self._font}", "Microsoft YaHei UI", sans-serif; font-size: 12px; '
+                f'border: 1px solid rgba(15, 23, 42, 24); padding: 3px; outline: none; }} '
+                f'QAbstractItemView::item {{ color: #1e293b; padding: 4px 10px; min-height: 22px; }} '
+                f'QAbstractItemView::item:selected {{ background-color: #eef2f6; color: #0f172a; }}'
+            )
         self._limit_combo.currentIndexChanged.connect(self._on_limit_changed)
         head.addWidget(self._limit_combo)
 
