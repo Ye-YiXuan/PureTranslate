@@ -52,7 +52,9 @@ English | [简体中文](README.zh-CN.md)
 - **Full Typography & 5-Theme Studio (Desktop + Browser + Zotero)**: Built-in live **Appearance & Typography** panel across all three clients — pair separate **Latin/digit & CJK fonts** (auto-enumerates installed system fonts on Windows with smart cross-platform fallbacks, never requiring any single font), tune **font size, line height, letter spacing, paragraph gap, max card width, opacity, and CJK-Latin auto-spacing (Pangu)** across **5 eye-friendly themes** (`Warm Paper`, `Pure White`, `Warm Sepia`, `PureRef Dark`, `Midnight Black`).
 - **Zero-Squish Source Comparison**: Hold **`Space`** for Lightroom-style in-place original preview, click **`Split`** to expand a horizontal side-by-side split pane, or spawn an independent **PureRef image sticker** (zoomable/draggable).
 - **PureTranslate for Zotero (`Zotero 7–10`)**:
-  - Smartly places PureRef cards to the left or right of the selected paragraph without covering what you are reading, with **60fps PDF scroll-following** (`Follow` / `Float`).
+  - **Pushpin Lock & Scroll-Follow**: Smartly places PureRef cards beside the selected paragraph without covering what you are reading. A top-left pushpin icon toggles between **Pinned (Blue)** — locked against accidental drags while scrolling wide formulas and following PDF scroll at 60fps — and **Unpinned (Grey)** for smooth Pointer-Capture free dragging anywhere.
+  - **Smart Academic Citation Filter (`Hide` / `Dim` / `Keep`)**: Automatically recognizes numeric brackets (`[1, 2–4]`), author-year citations (`(Fabijańska et al., 2017; Poláček et al., 2023)`, diacritic-safe), Unicode superscripts (`¹⁻³`), and PDF-extracted superscripts (`observed.12–15`) while guarding stats/units (`p < 0.05`, `10⁻³ m²`, `Fig. 2`). Default **Hide** mode strips citations *before* sending to local models to prevent citation pollution, with one-click switching to subtle superscript **Dim** badges or **Keep**.
+  - **Rich Markdown & Zero-Dependency Offline MathML Equations**: Renders headings, bold/italic, lists, code blocks, and LaTeX math (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`) natively via Gecko's built-in MathML Core engine — automatically promoting display equations onto centered blocks with right-aligned equation numbers (`(7)` / `\tag{7}`).
   - **Cross-Page & Cross-Column Stitching (`+ Stitch`)**: Select fragment 1 → click `+ Stitch` → flip to the next page/column and select fragment 2 → automatically repairs PDF line-end hyphens (`paral-\nlelization`) and re-translates the unified paragraph in place (with Undo).
   - Click **`Save`** to write the translation directly into a native Zotero PDF highlight annotation comment (updating in place if re-saved); click **`↗ Pop`** to pop any card (including stitched text) out into a native Windows desktop PureRef window draggable outside Zotero or onto another monitor; right-click any library item to translate its **Title & Abstract**.
 - **Built-In Local OpenAI-Compatible Gateway (`http://127.0.0.1:17432/v1`)**: Use PureTranslate as a zero-limit local backend for **Translate for Zotero** (auto-unwraps its default `🔤 ... 🔤` prompt delimiter) or **pdf2zh** (preserves `{v0}` formula placeholders), sharing your glossary, academic style, `think: false`, CPU-only switch, and local history.
@@ -111,8 +113,8 @@ Launch silently to the system tray:
 ### 3. Install PureTranslate for Zotero (Zotero 7 / 8 / 9 / 10)
 
 #### Option A — Standalone PureRef Zotero Plugin (Recommended)
-1. Download `PureTranslate-zotero-v0.5.4.xpi` from [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) (or run `.venv\Scripts\python.exe scripts\package_zotero.py` locally).
-2. Open Zotero → **Tools → Plugins** → drag `PureTranslate-zotero-v0.5.4.xpi` directly into the Plugins window (or click the gear icon → **Install Plugin From File…**).
+1. Download `PureTranslate-zotero-v0.5.6.xpi` from [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) (or run `.venv\Scripts\python.exe scripts\package_zotero.py` locally).
+2. Open Zotero → **Tools → Plugins** → drag `PureTranslate-zotero-v0.5.6.xpi` directly into the Plugins window (or click the gear icon → **Install Plugin From File…**).
 3. Open any PDF/EPUB, select text, and click **`PT`** (or use the blue **`PT`** button on the reader toolbar for settings & **Appearance & Typography**).
 4. **Cross-page / cross-column stitching**: click **`+ Stitch`** on an open card, flip to the next page/column and select the continuation — PureTranslate repairs hyphenated words and re-translates in place.
 5. **Pop out outside Zotero**: click **`↗ Pop`** (with PureTranslate Desktop running) to detach the card onto your desktop or second monitor.
@@ -143,7 +145,7 @@ Start PureTranslate Desktop (`start.vbs`), then configure an OpenAI-compatible s
 ### Floating Card Gestures (Desktop · Browser · Zotero)
 | Gesture | Action |
 | :--- | :--- |
-| **Drag anywhere** | Move card freely (in Zotero, dragging auto-switches `Follow` → `Float`) |
+| **Drag anywhere** | Move card freely (in Zotero, click the top-left pushpin to toggle **Blue = Pinned/Locked** vs **Grey = Free Drag**) |
 | **Double-click** | Copy translation |
 | **Middle-click / `Esc`** | Close card |
 | **Hold `Space`** *(Desktop)* | In-place before/after peek of original screenshot / OCR text |

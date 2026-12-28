@@ -15,6 +15,8 @@
   "use strict";
 
   const XUL_NS = "http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul";
+  const MATHML_NS = "http://www.w3.org/1998/Math/MathML";
+  const SVG_NS = "http://www.w3.org/2000/svg";
   const PREF_PREFIX = "extensions.puretranslate.";
   const HOST_ID = "ptz-reader-host";
   const STYLE_ID = "ptz-reader-style";
@@ -40,6 +42,8 @@
     paragraphSpacing: 11,
     maxCardWidth: 480,
     panguSpacing: true,
+    citationMode: "hide", // "hide" | "dim" | "keep"
+    renderMarkdown: true,
     cpuOnly: false,
     opacity: 0.98,
     autoPopup: false,
@@ -93,6 +97,12 @@
     en: { zh: "英文", en: "English", iso: "en", enName: "English" },
     ja: { zh: "日文", en: "Japanese", iso: "ja", enName: "Japanese" },
     ko: { zh: "韩文", en: "Korean", iso: "ko", enName: "Korean" },
+  };
+
+  const CITATION_MODES = {
+    hide: { zh: "隐藏引用", en: "Hide Refs", descZh: "纯净隐藏（翻译前剥离防污染）", descEn: "Hide (strip before translation)" },
+    dim:  { zh: "淡化角标", en: "Dim Refs",  descZh: "淡化角标（保留定位，不打断阅读）", descEn: "Dim badges (keep reference locators)" },
+    keep: { zh: "原样保留", en: "Keep Refs", descZh: "原样保留", descEn: "Keep verbatim" },
   };
 
   const EMBED_RE = /embed|bge|nomic|mxbai|rerank/i;
@@ -153,6 +163,10 @@
       paragraphSpacing: Math.max(0, Math.min(28, Number(getPref("paragraphSpacing") ?? DEFAULTS.paragraphSpacing))),
       maxCardWidth: Math.max(340, Math.min(840, Number(getPref("maxCardWidth")) || DEFAULTS.maxCardWidth)),
       panguSpacing: Boolean(getPref("panguSpacing")),
+      citationMode: ["hide", "dim", "keep"].includes(String(getPref("citationMode")))
+        ? String(getPref("citationMode"))
+        : DEFAULTS.citationMode,
+      renderMarkdown: getPref("renderMarkdown") !== false,
       cpuOnly: Boolean(getPref("cpuOnly")),
       opacity: Math.max(0.45, Math.min(1.0, Number(getPref("opacity")) || DEFAULTS.opacity)),
       autoPopup: Boolean(getPref("autoPopup")),
@@ -265,6 +279,902 @@
     return a + " " + b;
   }
 
+  // ==================== Smart Academic Citation Detection & Cleaning ====================
+
+  const NON_AUTHOR_PREFIX_RE = /^(?:Fig(?:ure)?|Table|Tab|Eq(?:uation)?|Section|Sec|Chapter|Ch|Appendix|Model|Dataset|Version|Release|Step|Case|Group|Phase|Stage|Sample|Run|Test|Trial|Part|Line|Page|Vol|No|图|表|式|公式|第\d|模型|数据集)\b/i;
+  // Supports Unicode Latin letters, combining marks (\u0300-\u036F), and PDF.js decomposed spacing diacritics (e.g., Polaˇcek, Fabija´nska)
+  const NAME_CHAR = "[A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF\\u0300-\\u036F\\u02B0-\\u02FF\\u00A8\\u00B4\\u00B8'\\-\\u2019.]";
+  const NAME_START = "[A-Z\\u00C0-\\u024F\\u1E00-\\u1EFF]";
+  const AUTHOR_YEAR_SEG_RE = new RegExp(
+    "^(?:(?:see|cf\\.?|e\\.g\\.?,?|i\\.e\\.?,?|for\\s+example,?|also|reviewed\\s+in|adapted\\s+from|cited\\s+in|如|见|参见)\\s+)*" +
+      `(?:${NAME_START}${NAME_CHAR}+` +
+      `(?:\\s+(?:van|von|de|del|della|da|di|le|la|du|al|el|bin|st\\.?|der|den|ter|ten)\\s+${NAME_START}${NAME_CHAR}+|\\s+${NAME_START}${NAME_CHAR}+){0,3}` +
+      `(?:\\s*(?:et\\s+al\\.?|(?:&|and|und|et)\\s+${NAME_START}${NAME_CHAR}+(?:\\s+${NAME_START}${NAME_CHAR}+){0,2}))?` +
+      `|[\\u4e00-\\u9fff]{2,4}(?:等|(?:与|和|、)[\\u4e00-\\u9fff]{2,4})?)` +
+      "[,，]?\\s*(?:19|20)\\d{2}[a-z]?(?:\\s*[,，;；]\\s*(?:(?:19|20)\\d{2}[a-z]?|[a-z]|pp?\\.?\\s*\\d+(?:\\s*[-–—]\\s*\\d+)?))*$"
+  );
+
+  function normalizeCitationCandidate(raw) {
+    return String(raw || "")
+      .replace(/[\u02C7\u02CA\u02CB\u02C6\u02DC\u00B4\u00A8\u00B8]/g, "") // strip PDF.js decomposed spacing accents for matching
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function isAuthorYearCitation(inner) {
+    const trimmed = String(inner || "").trim();
+    if (!trimmed || trimmed.length > 900) return false;
+    if (!/(?:19|20)\d{2}/.test(trimmed)) return false;
+    const parts = trimmed.split(/\s*[;；]\s*/).filter(Boolean);
+    if (!parts.length) return false;
+    for (const part of parts) {
+      const norm = normalizeCitationCandidate(part);
+      if (!norm || NON_AUTHOR_PREFIX_RE.test(norm)) return false;
+      if (!AUTHOR_YEAR_SEG_RE.test(norm)) return false;
+    }
+    return true;
+  }
+
+  function findCitations(text) {
+    const s = String(text || "");
+    if (!s) return [];
+    const hits = [];
+    const addHit = (start, end, raw, kind) => {
+      if (end <= start) return;
+      for (const h of hits) {
+        if (start < h.end && end > h.start) return;
+      }
+      hits.push({ start, end, raw, kind });
+    };
+
+    // 1. Numeric bracket citations: [1], [1, 2], [1-3], [1–3, 5, 7-9], 【1】, ［1, 2］
+    const bracketRe = /[\[【［]([1-9]\d{0,2}(?:\s*[-–—]\s*[1-9]\d{0,2})?(?:\s*[,，;；]\s*[1-9]\d{0,2}(?:\s*[-–—]\s*[1-9]\d{0,2})?)*)[\]】］]/g;
+    let m;
+    while ((m = bracketRe.exec(s)) !== null) {
+      const idx = m.index;
+      // Avoid array indexing like x[1] or dp[2], while allowing word[1], results.[1], 方法[1], and space [1]
+      if (idx > 0) {
+        const before = s.slice(Math.max(0, idx - 4), idx);
+        if (/(?:^|[^A-Za-z])[A-Za-z]{1,2}$/.test(before)) continue;
+      }
+      addHit(idx, idx + m[0].length, m[0], "bracket");
+    }
+
+    // 2. Author-year parenthetical citations (ASCII (...) and Chinese full-width （...）):
+    //    e.g., (Fabijańska et al., 2017; Kim et al., 2023; Polaˇcek et al., 2023; Wang et al., 2025)
+    const parenRe = /[(（]([^()（）]{4,900})[)）]/g;
+    while ((m = parenRe.exec(s)) !== null) {
+      if (isAuthorYearCitation(m[1])) {
+        addHit(m.index, m.index + m[0].length, m[0], "author-year");
+      }
+    }
+
+    // 3. Unicode superscript citations: ¹⁻³, ¹,² (guard against units m², cm³, 10⁻³, x²)
+    const uniSupRe = /([.,;:!?。，；：！？)）]|(?<![A-Za-z0-9])[A-Za-z]{4,}|[\u4e00-\u9fff])([¹²³⁴⁵⁶⁷⁸⁹][⁰¹²³⁴⁵⁶⁷⁸⁹,，⁻–-]*)(?![A-Za-z0-9⁰¹²³⁴⁵⁶⁷⁸⁹])/g;
+    while ((m = uniSupRe.exec(s)) !== null) {
+      const prefixLen = m[1].length;
+      const start = m.index + prefixLen;
+      addHit(start, start + m[2].length, m[2], "superscript");
+    }
+
+    // 4. Conservative PDF-extracted attached superscripts after punctuation:
+    //    e.g., "was observed.1,2 Next" or "previous studies.12–15" or "shown.3 The"
+    const pdfMultiSupRe = /([A-Za-z\u4e00-\u9fff][.,;)])([1-9]\d{0,2}(?:\s*[-–—]\s*[1-9]\d{0,2}|(?:\s*,\s*[1-9]\d{0,2})+)(?:\s*,\s*[1-9]\d{0,2}(?:\s*[-–—]\s*[1-9]\d{0,2})?)*)(?=$|[\s.,;:!?。，；：！？)）])/g;
+    while ((m = pdfMultiSupRe.exec(s)) !== null) {
+      const start = m.index + m[1].length;
+      addHit(start, start + m[2].length, m[2], "pdf-sup");
+    }
+    const pdfSingleSupRe = /([A-Za-z\u4e00-\u9fff][.;)])([1-9]\d{0,2})(?=$|\s+[A-Z\u4e00-\u9fff]|\s*\n)/g;
+    while ((m = pdfSingleSupRe.exec(s)) !== null) {
+      const start = m.index + m[1].length;
+      addHit(start, start + m[2].length, m[2], "pdf-sup");
+    }
+
+    hits.sort((a, b) => a.start - b.start);
+    return hits;
+  }
+
+  function stripCitations(text) {
+    const s = String(text || "");
+    const hits = findCitations(s);
+    if (!hits.length) return { text: s, count: 0, items: [] };
+    let out = "";
+    let pos = 0;
+    for (const h of hits) {
+      out += s.slice(pos, h.start);
+      pos = h.end;
+    }
+    out += s.slice(pos);
+    // Repair leftover spacing around punctuation cleanly
+    out = out
+      .replace(/[ \t]+([.,;:!?。，；：！？)）])/g, "$1")
+      .replace(/([(\（])[ \t]+/g, "$1")
+      .replace(/[ \t]{2,}/g, " ")
+      .replace(/ *\n */g, "\n")
+      .trim();
+    return { text: out, count: hits.length, items: hits };
+  }
+
+  // ==================== Offline LaTeX -> Native MathML Core Compiler ====================
+
+  const LATEX_SYMBOLS = {
+    // Lowercase Greek
+    alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ϵ", varepsilon: "ε",
+    zeta: "ζ", eta: "η", theta: "θ", vartheta: "ϑ", iota: "ι", kappa: "κ",
+    lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", varpi: "ϖ",
+    rho: "ρ", varrho: "ϱ", sigma: "σ", varsigma: "ς", tau: "τ", upsilon: "υ",
+    phi: "ϕ", varphi: "φ", chi: "χ", psi: "ψ", omega: "ω",
+    // Uppercase Greek
+    Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π",
+    Sigma: "Σ", Upsilon: "Υ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
+    // Operators, relations, arrows & misc
+    times: "×", cdot: "·", cdotp: "·", pm: "±", mp: "∓", div: "÷", ast: "∗", star: "⋆",
+    circ: "∘", bullet: "•", oplus: "⊕", otimes: "⊗", odot: "⊙",
+    leq: "≤", le: "≤", geq: "≥", ge: "≥", neq: "≠", ne: "≠", approx: "≈",
+    equiv: "≡", sim: "∼", simeq: "≃", cong: "≅", propto: "∝", ll: "≪", gg: "≫",
+    in: "∈", notin: "∉", ni: "∋", subset: "⊂", subseteq: "⊆", supset: "⊃", supseteq: "⊇",
+    cup: "∪", cap: "∩", setminus: "∖", emptyset: "∅", varnothing: "∅",
+    forall: "∀", exists: "∃", neg: "¬", lnot: "¬", land: "∧", wedge: "∧", lor: "∨", vee: "∨",
+    to: "→", rightarrow: "→", leftarrow: "←", leftrightarrow: "↔", mapsto: "↦",
+    Rightarrow: "⇒", Leftarrow: "⇐", Leftrightarrow: "⇔", implies: "⇒", iff: "⇔",
+    uparrow: "↑", downarrow: "↓",
+    infty: "∞", partial: "∂", nabla: "∇", prime: "′", degree: "°", angle: "∠",
+    perp: "⊥", parallel: "∥", dagger: "†", ddagger: "‡", ell: "ℓ", hbar: "ℏ",
+    ldots: "…", cdots: "⋯", dots: "…", vdots: "⋮", ddots: "⋱",
+    sum: "∑", prod: "∏", coprod: "∐", int: "∫", iint: "∬", iiint: "∭", oint: "∮",
+    bigcup: "⋃", bigcap: "⋂", bigoplus: "⨁", bigotimes: "⨂",
+    langle: "⟨", rangle: "⟩", lfloor: "⌊", rfloor: "⌋", lceil: "⌈", rceil: "⌉",
+    mid: "|", Vert: "‖", "|": "‖", "{": "{", "}": "}", "%": "%", "&": "&", "_": "_", "#": "#", "$": "$",
+    ",": "\u2009", ";": "\u2005", ":": "\u2005", "!": "", " ": "\u00A0", quad: "\u2001", qquad: "\u2001\u2001",
+  };
+
+  const LATEX_FUNCS = new Set([
+    "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan",
+    "sinh", "cosh", "tanh", "coth", "log", "ln", "lg", "exp",
+    "lim", "limsup", "liminf", "max", "min", "sup", "inf", "arg", "argmin", "argmax",
+    "det", "dim", "ker", "hom", "deg", "gcd", "Pr", "softmax", "sigmoid", "Re", "Im", "tr", "diag",
+  ]);
+
+  const BIG_OPS = new Set(["∑", "∏", "∐", "⋃", "⋂", "⨁", "⨂", "lim", "max", "min", "sup", "inf", "argmax", "argmin"]);
+
+  const ACCENTS = {
+    hat: "^", widehat: "^", bar: "¯", overline: "¯", tilde: "~", widetilde: "~",
+    vec: "→", dot: "˙", ddot: "¨", check: "ˇ", breve: "˘", acute: "´", grave: "`",
+  };
+
+  const BLACKBOARD_MAP = {
+    A: "𝔸", B: "𝔹", C: "ℂ", D: "𝔻", E: "𝔼", F: "𝔽", G: "𝔾", H: "ℍ", I: "𝕀", J: "𝕁", K: "𝕂", L: "𝕃", M: "𝕄",
+    N: "ℕ", O: "𝕆", P: "ℙ", Q: "ℚ", R: "ℝ", S: "𝕊", T: "𝕋", U: "𝕌", V: "𝕍", W: "𝕎", X: "𝕏", Y: "𝕐", Z: "ℤ",
+  };
+
+  function tokenizeLatex(src) {
+    const tokens = [];
+    let i = 0;
+    const n = src.length;
+    while (i < n) {
+      const ch = src[i];
+      if (/\s/.test(ch)) {
+        i += 1;
+        continue;
+      }
+      if (ch === "\\") {
+        if (i + 1 < n && src[i + 1] === "\\") {
+          tokens.push({ t: "rowsep", v: "\\\\" });
+          i += 2;
+          continue;
+        }
+        let j = i + 1;
+        if (j < n && /[A-Za-z]/.test(src[j])) {
+          while (j < n && /[A-Za-z]/.test(src[j])) j += 1;
+          tokens.push({ t: "cmd", v: src.slice(i + 1, j) });
+          i = j;
+        } else if (j < n) {
+          tokens.push({ t: "cmd", v: src[j] });
+          i = j + 1;
+        } else {
+          i += 1;
+        }
+        continue;
+      }
+      if (ch === "{" || ch === "}" || ch === "^" || ch === "_" || ch === "&") {
+        tokens.push({ t: ch, v: ch });
+        i += 1;
+        continue;
+      }
+      if (/[0-9]/.test(ch)) {
+        let j = i;
+        while (j < n && /[0-9.]/.test(src[j])) j += 1;
+        tokens.push({ t: "num", v: src.slice(i, j) });
+        i = j;
+        continue;
+      }
+      if (/[A-Za-z]/.test(ch)) {
+        tokens.push({ t: "id", v: ch });
+        i += 1;
+        continue;
+      }
+      tokens.push({ t: "op", v: ch });
+      i += 1;
+    }
+    return tokens;
+  }
+
+  function latexToMathML(doc, rawLatex, displayMode = false) {
+    const m = (tag, text, attrs) => {
+      const node = doc.createElementNS(MATHML_NS, tag);
+      if (text !== undefined && text !== null) node.textContent = text;
+      if (attrs) {
+        for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+      }
+      return node;
+    };
+
+    const mathEl = m("math", null, displayMode ? { display: "block" } : null);
+    try {
+      const tokens = tokenizeLatex(String(rawLatex || "").trim());
+      let pos = 0;
+
+      const peek = () => tokens[pos] || null;
+      const next = () => tokens[pos++] || null;
+
+      const readRawGroupText = () => {
+        const tok = peek();
+        if (!tok) return "";
+        if (tok.t === "{") {
+          next();
+          let depth = 1;
+          const parts = [];
+          while (pos < tokens.length && depth > 0) {
+            const cur = next();
+            if (cur.t === "{") depth += 1;
+            else if (cur.t === "}") {
+              depth -= 1;
+              if (depth === 0) break;
+            } else {
+              parts.push(cur.t === "cmd" ? (LATEX_SYMBOLS[cur.v] || cur.v) : cur.v);
+            }
+          }
+          return parts.join("");
+        }
+        next();
+        return tok.v;
+      };
+
+      const parseAtom = () => {
+        const tok = peek();
+        if (!tok) return m("mrow");
+        if (tok.t === "{") {
+          next();
+          const nodes = parseSeq("}");
+          if (peek() && peek().t === "}") next();
+          if (nodes.length === 1) return nodes[0];
+          const row = m("mrow");
+          for (const ch of nodes) row.appendChild(ch);
+          return row;
+        }
+        if (tok.t === "num") {
+          next();
+          return m("mn", tok.v);
+        }
+        if (tok.t === "id") {
+          next();
+          return m("mi", tok.v);
+        }
+        if (tok.t === "op") {
+          next();
+          return m("mo", tok.v);
+        }
+        if (tok.t === "cmd") {
+          next();
+          const cmd = tok.v;
+          if (cmd === "frac" || cmd === "dfrac" || cmd === "tfrac") {
+            const num = parseAtom();
+            const den = parseAtom();
+            const el = m("mfrac");
+            el.appendChild(num);
+            el.appendChild(den);
+            return el;
+          }
+          if (cmd === "binom" || cmd === "dbinom") {
+            const num = parseAtom();
+            const den = parseAtom();
+            const frac = m("mfrac", null, { linethickness: "0" });
+            frac.appendChild(num);
+            frac.appendChild(den);
+            const row = m("mrow");
+            row.appendChild(m("mo", "("));
+            row.appendChild(frac);
+            row.appendChild(m("mo", ")"));
+            return row;
+          }
+          if (cmd === "sqrt") {
+            let rootIdx = null;
+            if (peek() && peek().t === "op" && peek().v === "[") {
+              next();
+              const idxNodes = [];
+              while (peek() && !(peek().t === "op" && peek().v === "]")) {
+                idxNodes.push(parseItem());
+              }
+              if (peek() && peek().t === "op" && peek().v === "]") next();
+              rootIdx = idxNodes.length === 1 ? idxNodes[0] : (() => {
+                const r = m("mrow");
+                idxNodes.forEach((x) => r.appendChild(x));
+                return r;
+              })();
+            }
+            const body = parseAtom();
+            if (rootIdx) {
+              const el = m("mroot");
+              el.appendChild(body);
+              el.appendChild(rootIdx);
+              return el;
+            }
+            const el = m("msqrt");
+            el.appendChild(body);
+            return el;
+          }
+          if (cmd === "text" || cmd === "textrm" || cmd === "mbox" || cmd === "operatorname") {
+            const txt = readRawGroupText();
+            return m(cmd === "operatorname" ? "mi" : "mtext", txt, cmd === "operatorname" ? { mathvariant: "normal" } : null);
+          }
+          if (cmd === "mathrm" || cmd === "mathbf" || cmd === "boldsymbol" || cmd === "bm" || cmd === "mathit" || cmd === "mathcal" || cmd === "mathsf" || cmd === "mathtt") {
+            const variantMap = {
+              mathrm: "normal", mathbf: "bold", boldsymbol: "bold-italic", bm: "bold-italic",
+              mathit: "italic", mathcal: "script", mathsf: "sans-serif", mathtt: "monospace",
+            };
+            const inner = parseAtom();
+            inner.setAttribute("mathvariant", variantMap[cmd] || "normal");
+            return inner;
+          }
+          if (cmd === "mathbb") {
+            const raw = readRawGroupText();
+            const mapped = raw.split("").map((c) => BLACKBOARD_MAP[c] || c).join("");
+            return m("mi", mapped, { mathvariant: "normal" });
+          }
+          if (cmd === "underline") {
+            const base = parseAtom();
+            const u = m("munder");
+            u.appendChild(base);
+            u.appendChild(m("mo", "_", { stretchy: "true" }));
+            return u;
+          }
+          if (ACCENTS[cmd]) {
+            const base = parseAtom();
+            const ov = m("mover", null, { accent: "true" });
+            ov.appendChild(base);
+            ov.appendChild(m("mo", ACCENTS[cmd]));
+            return ov;
+          }
+          if (cmd === "left") {
+            const openTok = next();
+            const openSym = openTok ? (openTok.t === "cmd" ? (LATEX_SYMBOLS[openTok.v] || openTok.v) : openTok.v) : "(";
+            const inner = parseSeq("right");
+            let closeSym = ")";
+            if (peek() && peek().t === "cmd" && peek().v === "right") {
+              next();
+              const closeTok = next();
+              if (closeTok) closeSym = closeTok.t === "cmd" ? (LATEX_SYMBOLS[closeTok.v] || closeTok.v) : closeTok.v;
+            }
+            const row = m("mrow");
+            if (openSym !== ".") row.appendChild(m("mo", openSym, { stretchy: "true" }));
+            for (const ch of inner) row.appendChild(ch);
+            if (closeSym !== ".") row.appendChild(m("mo", closeSym, { stretchy: "true" }));
+            return row;
+          }
+          if (cmd === "begin") {
+            const env = readRawGroupText();
+            const table = m("mtable");
+            let tr = m("mtr");
+            let td = m("mtd");
+            while (pos < tokens.length) {
+              const p = peek();
+              if (p.t === "cmd" && p.v === "end") {
+                next();
+                readRawGroupText();
+                break;
+              }
+              if (p.t === "rowsep") {
+                next();
+                tr.appendChild(td);
+                table.appendChild(tr);
+                tr = m("mtr");
+                td = m("mtd");
+                continue;
+              }
+              if (p.t === "&") {
+                next();
+                tr.appendChild(td);
+                td = m("mtd");
+                continue;
+              }
+              td.appendChild(parseItem());
+            }
+            tr.appendChild(td);
+            table.appendChild(tr);
+            const fences = {
+              pmatrix: ["(", ")"], bmatrix: ["[", "]"], Bmatrix: ["{", "}"],
+              vmatrix: ["|", "|"], Vmatrix: ["‖", "‖"], cases: ["{", ""],
+            };
+            const f = fences[env];
+            if (!f) return table;
+            const row = m("mrow");
+            if (f[0]) row.appendChild(m("mo", f[0], { stretchy: "true" }));
+            row.appendChild(table);
+            if (f[1]) row.appendChild(m("mo", f[1], { stretchy: "true" }));
+            return row;
+          }
+          if (cmd === "displaystyle" || cmd === "textstyle" || cmd === "limits" || cmd === "nolimits" || cmd === "big" || cmd === "Big" || cmd === "bigg" || cmd === "Bigg") {
+            return m("mrow");
+          }
+          if (LATEX_FUNCS.has(cmd)) {
+            return m("mi", cmd, { mathvariant: "normal" });
+          }
+          if (Object.prototype.hasOwnProperty.call(LATEX_SYMBOLS, cmd)) {
+            const sym = LATEX_SYMBOLS[cmd];
+            const isGreek = /^[α-ωΑ-Ωϵϑϖϱςϕ]$/.test(sym);
+            return m(isGreek ? "mi" : "mo", sym);
+          }
+          return m("mi", cmd);
+        }
+        next();
+        return m("mo", tok.v);
+      };
+
+      const parseItem = () => {
+        let base = parseAtom();
+        let sub = null;
+        let sup = null;
+        while (peek() && (peek().t === "_" || peek().t === "^")) {
+          const kind = next().t;
+          const arg = parseAtom();
+          if (kind === "_") sub = arg;
+          else sup = arg;
+        }
+        if (sub || sup) {
+          const useUnderOver = displayMode && BIG_OPS.has((base.textContent || "").trim());
+          if (sub && sup) {
+            const el = m(useUnderOver ? "munderover" : "msubsup");
+            el.appendChild(base);
+            el.appendChild(sub);
+            el.appendChild(sup);
+            base = el;
+          } else if (sub) {
+            const el = m(useUnderOver ? "munder" : "msub");
+            el.appendChild(base);
+            el.appendChild(sub);
+            base = el;
+          } else {
+            const el = m(useUnderOver ? "mover" : "msup");
+            el.appendChild(base);
+            el.appendChild(sup);
+            base = el;
+          }
+        }
+        return base;
+      };
+
+      const parseSeq = (stopKind) => {
+        const out = [];
+        while (pos < tokens.length) {
+          const p = peek();
+          if (stopKind === "}" && p.t === "}") break;
+          if (stopKind === "right" && p.t === "cmd" && p.v === "right") break;
+          if (p.t === "cmd" && p.v === "end") break;
+          if (p.t === "rowsep" || p.t === "&") break;
+          out.push(parseItem());
+        }
+        return out;
+      };
+
+      const nodes = parseSeq(null);
+      for (const node of nodes) mathEl.appendChild(node);
+    } catch (_) {
+      mathEl.appendChild(m("mtext", String(rawLatex || "")));
+    }
+    return mathEl;
+  }
+
+  // ==================== Safe DOM Rich Markdown + Math + Citation Renderer ====================
+
+  function appendProseWithCitations(doc, parent, rawText, cfg) {
+    if (!rawText) return;
+    const mode = cfg.citationMode || "dim";
+    const applyPangu = (s) => (cfg.panguSpacing ? panguSpacing(s) : s);
+
+    if (mode === "keep") {
+      parent.appendChild(doc.createTextNode(applyPangu(rawText)));
+      return;
+    }
+
+    const hits = findCitations(rawText);
+    if (!hits.length) {
+      parent.appendChild(doc.createTextNode(applyPangu(rawText)));
+      return;
+    }
+
+    let pos = 0;
+    for (const h of hits) {
+      let before = rawText.slice(pos, h.start);
+      if (mode === "hide") {
+        // Trim extra space before removed citation if followed by punctuation or space
+        const afterCh = rawText[h.end] || "";
+        if (/[.,;:!?。，；：！？)）]/.test(afterCh)) {
+          before = before.replace(/[ \t]+$/, "");
+        }
+        if (before) parent.appendChild(doc.createTextNode(applyPangu(before)));
+      } else {
+        // mode === "dim": subtle muted superscript citation badge with full tooltip
+        if (before) parent.appendChild(doc.createTextNode(applyPangu(before)));
+        const sup = doc.createElement("sup");
+        sup.className = "ptz-cite";
+        sup.title = t(`参考文献引用: ${h.raw}`, `Reference citation: ${h.raw}`);
+        sup.textContent = h.raw.length > 18 ? `${h.raw.slice(0, 16)}…)` : h.raw;
+        parent.appendChild(sup);
+      }
+      pos = h.end;
+    }
+    const tail = rawText.slice(pos);
+    if (tail) parent.appendChild(doc.createTextNode(applyPangu(tail)));
+  }
+
+  function renderInlineRich(doc, parent, text, cfg) {
+    const s = String(text || "");
+    if (!s) return;
+
+    // Combined inline scanner: inline code, inline math ($...$, \(...\)), bold/italic/strike
+    const inlineRe = /(`[^`\n]+`)|(\\\((.+?)\\\))|(\$(?!\s)(?:\\.|[^$\n])+?(?<!\s)\$)|(\*\*\*([^*\n]+?)\*\*\*)|(\*\*([^*\n]+?)\*\*)|(__([^_\n]+?)__)|(\*([^*\n]+?)\*)|(~~([^~\n]+?)~~)/g;
+    let lastIdx = 0;
+    let m;
+
+    while ((m = inlineRe.exec(s)) !== null) {
+      // Guard against currency like "$100 to $200" being parsed as inline math
+      if (m[4]) {
+        const innerMath = m[4].slice(1, -1);
+        if (/^\d[\d,.]*\s+(?:to|and|or|-|–|—|至|到)\s+\d/i.test(innerMath) || /^\d[\d,.]*\s+[A-Za-z]{2,}/.test(innerMath)) {
+          continue;
+        }
+      }
+
+      if (m.index > lastIdx) {
+        appendProseWithCitations(doc, parent, s.slice(lastIdx, m.index), cfg);
+      }
+
+      if (m[1]) {
+        const code = doc.createElement("code");
+        code.className = "ptz-inline-code";
+        code.textContent = m[1].slice(1, -1);
+        parent.appendChild(code);
+      } else if (m[2]) {
+        const span = doc.createElement("span");
+        span.className = "ptz-math-inline";
+        span.appendChild(latexToMathML(doc, m[3], false));
+        parent.appendChild(span);
+      } else if (m[4]) {
+        const span = doc.createElement("span");
+        span.className = "ptz-math-inline";
+        span.appendChild(latexToMathML(doc, m[4].slice(1, -1), false));
+        parent.appendChild(span);
+      } else if (m[5]) {
+        const strong = doc.createElement("strong");
+        const em = doc.createElement("em");
+        renderInlineRich(doc, em, m[6], cfg);
+        strong.appendChild(em);
+        parent.appendChild(strong);
+      } else if (m[7] || m[9]) {
+        const strong = doc.createElement("strong");
+        renderInlineRich(doc, strong, m[8] || m[10], cfg);
+        parent.appendChild(strong);
+      } else if (m[11]) {
+        const em = doc.createElement("em");
+        renderInlineRich(doc, em, m[12], cfg);
+        parent.appendChild(em);
+      } else if (m[13]) {
+        const del = doc.createElement("del");
+        renderInlineRich(doc, del, m[14], cfg);
+        parent.appendChild(del);
+      }
+
+      lastIdx = inlineRe.lastIndex;
+    }
+
+    if (lastIdx < s.length) {
+      appendProseWithCitations(doc, parent, s.slice(lastIdx), cfg);
+    }
+  }
+
+  function extractLatexTag(rawLatex) {
+    let expr = String(rawLatex || "").trim();
+    let tag = "";
+    const tagMatch = expr.match(/\\tag\*?\{([^{}]+)\}\s*$/);
+    if (tagMatch) {
+      tag = tagMatch[1].trim();
+      expr = expr.slice(0, tagMatch.index).trim();
+    }
+    // Trim trailing spacing/punctuation commands occasionally appended inside display math
+    expr = expr.replace(/(?:\\qquad|\\quad|\\,|\\;|\\:|\\ )+$/g, "").trim();
+    return { expr, tag };
+  }
+
+  function isHeavyEquationLatex(latex) {
+    const s = String(latex || "").trim();
+    if (!s) return false;
+    if (/\\begin\{/.test(s)) return true;
+    const hasEq = /=|\\leq|\\geq|\\approx|\\equiv|\\propto|\\sim/.test(s);
+    const hasHeavyOp = /\\(?:d?frac|sum|prod|int|iint|oint|lim|sqrt)/.test(s);
+    if (hasEq && hasHeavyOp) return true;
+    if (hasEq && s.length >= 24) return true;
+    return false;
+  }
+
+  function normalizeDisplayMathLayout(raw) {
+    let text = String(raw || "").replace(/\r\n?/g, "\n");
+
+    // 1. Lift any mid-line $$...$$ or \[...\] onto its own dedicated line, capturing trailing (7) / （7）
+    text = text.replace(
+      /([^\n]*?)\s*(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])\s*(?:[,，.。;；]?\s*[(（](\d{1,3}(?:\.\d{1,2})?[a-z]?)[)）])?\s*([,，.。;；]?)/g,
+      (full, before, d1, d2, eqNum, trailPunct) => {
+        const expr = (d1 || d2 || "").trim();
+        const tagPart = eqNum ? ` \\tag{${eqNum}}` : "";
+        const pre = before.trim();
+        const prefix = pre ? `${pre}\n` : "";
+        // Avoid leaving orphan period/comma after block equation
+        const suffix = trailPunct && trailPunct !== "." && trailPunct !== "。" ? "" : "";
+        return `${prefix}$$${expr}${tagPart}$$\n${suffix}`;
+      }
+    );
+
+    // 2. Promote heavy inline equations ($LHS = RHS$ with length>=24 or \frac/\sum/\int) to display blocks
+    const outLines = [];
+    for (const line of text.split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("```") || trimmed.startsWith("$$")) {
+        outLines.push(line);
+        continue;
+      }
+      // Check if line contains a heavy inline $...$ equation
+      const heavyRe = /\$(?!\s)((?:\\.|[^$\n])+?)(?<!\s)\$\s*(?:[,，]?\s*[(（](\d{1,3}(?:\.\d{1,2})?[a-z]?)[)）])?/g;
+      let match;
+      let foundHeavy = false;
+      let cursor = 0;
+      const pieces = [];
+      while ((match = heavyRe.exec(trimmed)) !== null) {
+        const inner = match[1].trim();
+        if (!isHeavyEquationLatex(inner)) continue;
+        foundHeavy = true;
+        const before = trimmed.slice(cursor, match.index).trim();
+        if (before) pieces.push(before);
+        const eqTag = match[2] ? ` \\tag{${match[2]}}` : "";
+        pieces.push(`$$${inner}${eqTag}$$`);
+        cursor = heavyRe.lastIndex;
+      }
+      if (!foundHeavy) {
+        outLines.push(line);
+      } else {
+        let after = trimmed.slice(cursor).trim();
+        // Clean stray leading comma/period left right after the promoted equation
+        after = after.replace(/^[,，.。;；]+\s*/, "");
+        if (after && !/^[,，.。;；]+$/.test(after)) {
+          pieces.push(after);
+        }
+        for (const p of pieces) outLines.push(p);
+      }
+    }
+    return outLines.join("\n");
+  }
+
+  function renderRichMarkdown(doc, container, text, cfg) {
+    while (container.firstChild) container.removeChild(container.firstChild);
+    const raw = normalizeDisplayMathLayout(text);
+    if (!raw.trim()) {
+      container.appendChild(doc.createElement("p"));
+      return;
+    }
+
+    const lines = raw.split("\n");
+    const blocks = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      if (!trimmed) {
+        i += 1;
+        continue;
+      }
+
+      // Drop ugly orphan punctuation lines immediately after a display math block (e.g. lone "。" or ".")
+      if (/^[.。,，;；:：]+$/.test(trimmed) && blocks.length > 0 && blocks[blocks.length - 1].type === "math") {
+        i += 1;
+        continue;
+      }
+
+      // Fenced code block ```...```
+      if (trimmed.startsWith("```")) {
+        const codeLines = [];
+        i += 1;
+        while (i < lines.length && !lines[i].trim().startsWith("```")) {
+          codeLines.push(lines[i]);
+          i += 1;
+        }
+        if (i < lines.length) i += 1;
+        blocks.push({ type: "code", text: codeLines.join("\n") });
+        continue;
+      }
+
+      // Display math block $$...$$ or \[...\]
+      if (trimmed.startsWith("$$") || trimmed.startsWith("\\[")) {
+        const isBracket = trimmed.startsWith("\\[");
+        const closeToken = isBracket ? "\\]" : "$$";
+        let rawMath = "";
+        let extraTag = "";
+        if (trimmed.length > 4 && trimmed.includes(closeToken, 2)) {
+          const endIdx = trimmed.indexOf(closeToken, 2);
+          rawMath = trimmed.slice(2, endIdx).trim();
+          const tail = trimmed.slice(endIdx + 2).trim();
+          const tm = tail.match(/^[,，.。]?\s*[(（](\d{1,3}(?:\.\d{1,2})?[a-z]?)[)）]/);
+          if (tm) extraTag = tm[1];
+          i += 1;
+        } else {
+          const mathLines = [trimmed.slice(2)];
+          i += 1;
+          while (i < lines.length) {
+            const cur = lines[i];
+            const cIdx = cur.indexOf(closeToken);
+            if (cIdx >= 0) {
+              mathLines.push(cur.slice(0, cIdx));
+              const tail = cur.slice(cIdx + 2).trim();
+              const tm = tail.match(/^[,，.。]?\s*[(（](\d{1,3}(?:\.\d{1,2})?[a-z]?)[)）]/);
+              if (tm) extraTag = tm[1];
+              i += 1;
+              break;
+            }
+            mathLines.push(cur);
+            i += 1;
+          }
+          rawMath = mathLines.join("\n").trim();
+        }
+        const parsed = extractLatexTag(rawMath);
+        blocks.push({ type: "math", text: parsed.expr, tag: parsed.tag || extraTag });
+        continue;
+      }
+
+      // Horizontal rule
+      if (/^(?:---+|\*\*\*+|___+)$/.test(trimmed)) {
+        blocks.push({ type: "hr" });
+        i += 1;
+        continue;
+      }
+
+      // Heading # .. ###
+      const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+      if (hMatch) {
+        blocks.push({ type: "heading", level: Math.min(3, hMatch[1].length), text: hMatch[2].trim() });
+        i += 1;
+        continue;
+      }
+
+      // Blockquote > ...
+      if (trimmed.startsWith("> ")) {
+        const qLines = [];
+        while (i < lines.length && lines[i].trim().startsWith(">")) {
+          qLines.push(lines[i].trim().replace(/^>\s?/, ""));
+          i += 1;
+        }
+        blocks.push({ type: "quote", text: qLines.join(" ") });
+        continue;
+      }
+
+      // Unordered list
+      if (/^[-*•]\s+/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
+          items.push(lines[i].trim().replace(/^[-*•]\s+/, ""));
+          i += 1;
+        }
+        blocks.push({ type: "ul", items });
+        continue;
+      }
+
+      // Ordered list
+      if (/^\d+[.)]\s+/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length && /^\d+[.)]\s+/.test(lines[i].trim())) {
+          items.push(lines[i].trim().replace(/^\d+[.)]\s+/, ""));
+          i += 1;
+        }
+        blocks.push({ type: "ol", items });
+        continue;
+      }
+
+      // Normal paragraph — if immediately following an untagged math block and contains a trailing
+      // equation number like "其中 $i \in \{2,3,4\}$ （7）。", hoist (7) cleanly onto the equation block!
+      let paraText = trimmed;
+      if (blocks.length > 0 && blocks[blocks.length - 1].type === "math") {
+        paraText = paraText.replace(/^[,，]\s*/, "");
+        const prevMath = blocks[blocks.length - 1];
+        if (!prevMath.tag) {
+          const eqNumInline = paraText.match(/\s*[(（](\d{1,3}(?:\.\d{1,2})?[a-z]?)[)）]\s*([.。]?)/);
+          if (eqNumInline && eqNumInline.index < 64) {
+            prevMath.tag = eqNumInline[1];
+            paraText = (
+              paraText.slice(0, eqNumInline.index).replace(/\s+$/, "") +
+              (eqNumInline[2] || "") +
+              paraText.slice(eqNumInline.index + eqNumInline[0].length)
+            ).trim();
+          }
+        }
+      }
+      if (paraText && !/^[.。,，;；]+$/.test(paraText)) {
+        blocks.push({ type: "p", text: paraText });
+      }
+      i += 1;
+    }
+
+    blocks.forEach((b, idx) => {
+      const mb = idx === blocks.length - 1 ? "0px" : `${cfg.paragraphSpacing}px`;
+      if (b.type === "code") {
+        const pre = doc.createElement("pre");
+        pre.className = "ptz-code-block";
+        pre.style.marginBottom = mb;
+        const code = doc.createElement("code");
+        code.textContent = b.text;
+        pre.appendChild(code);
+        container.appendChild(pre);
+      } else if (b.type === "math") {
+        const wrap = doc.createElement("div");
+        wrap.className = b.tag ? "ptz-math-block ptz-has-tag" : "ptz-math-block";
+        wrap.style.marginBottom = mb;
+        const exprWrap = doc.createElement("div");
+        exprWrap.className = "ptz-math-expr";
+        exprWrap.appendChild(latexToMathML(doc, b.text, true));
+        wrap.appendChild(exprWrap);
+        if (b.tag) {
+          const tagEl = doc.createElement("span");
+          tagEl.className = "ptz-math-tag";
+          tagEl.textContent = `(${b.tag})`;
+          wrap.appendChild(tagEl);
+        }
+        container.appendChild(wrap);
+      } else if (b.type === "hr") {
+        const hr = doc.createElement("hr");
+        hr.className = "ptz-hr";
+        hr.style.marginBottom = mb;
+        container.appendChild(hr);
+      } else if (b.type === "heading") {
+        const h = doc.createElement("div");
+        h.className = `ptz-h ptz-h${b.level}`;
+        h.style.marginBottom = `${Math.max(4, Math.round(cfg.paragraphSpacing * 0.65))}px`;
+        renderInlineRich(doc, h, b.text, cfg);
+        container.appendChild(h);
+      } else if (b.type === "quote") {
+        const bq = doc.createElement("blockquote");
+        bq.className = "ptz-quote";
+        bq.style.lineHeight = String(cfg.lineHeight);
+        bq.style.marginBottom = mb;
+        renderInlineRich(doc, bq, b.text, cfg);
+        container.appendChild(bq);
+      } else if (b.type === "ul" || b.type === "ol") {
+        const list = doc.createElement(b.type);
+        list.className = "ptz-list";
+        list.style.lineHeight = String(cfg.lineHeight);
+        list.style.marginBottom = mb;
+        for (const itemText of b.items) {
+          const li = doc.createElement("li");
+          renderInlineRich(doc, li, itemText, cfg);
+          list.appendChild(li);
+        }
+        container.appendChild(list);
+      } else {
+        const p = doc.createElement("p");
+        p.style.lineHeight = String(cfg.lineHeight);
+        p.style.marginBottom = mb;
+        renderInlineRich(doc, p, b.text, cfg);
+        container.appendChild(p);
+      }
+    });
+  }
+
   function buildMessages(text, modelId, targetLang, styleKey) {
     const srcCode = detectSourceLang(text);
     const tgtCode = targetLang === "auto" ? (srcCode === "zh" ? "en" : "zh") : targetLang;
@@ -293,7 +1203,8 @@
     const stylePrompt = (STYLE_META[styleKey] && STYLE_META[styleKey].prompt) || "";
     const sys =
       `你是一名专业精准的翻译引擎。请将用户输入准确自然地翻译为${tgtMeta.zh}（${tgtMeta.enName}）。` +
-      "严格要求：只输出最终译文，保留专有名词/公式/变量/代码标识符/数字格式，不要任何解释、前言或引号。" +
+      "严格要求：只输出最终译文，保留专有名词/代码标识符/数字格式，不要任何解释、前言或多余引号；" +
+      "若原文含独立数学公式，请独占一行使用 $$...$$（若带公式编号如 (7)，写在 $$...$$ 末尾的 \\tag{7} 中，不要把编号混入中文句子）；行内变量才使用 $...$。" +
       (stylePrompt ? "\n" + stylePrompt : "");
     return {
       family,
@@ -306,6 +1217,18 @@
 
   function isOpenAIGatewayUrl(url) {
     return /\/v1\/?$/i.test(url) || /:17432(\/|$)/.test(url);
+  }
+
+  function safeUnwaive(obj) {
+    if (!obj) return obj;
+    try {
+      const topWin = Zotero.getMainWindow && Zotero.getMainWindow();
+      const Comp = (topWin && topWin.Components) || (typeof Components !== "undefined" ? Components : null);
+      if (Comp && Comp.utils && typeof Comp.utils.unwaiveXrays === "function") {
+        return Comp.utils.unwaiveXrays(obj);
+      }
+    } catch (_) {}
+    return obj;
   }
 
   function copyStringToClipboard(win, text) {
@@ -579,8 +1502,15 @@
         border: 1px solid rgba(15, 23, 42, 0.14);
         box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18), 0 2px 8px rgba(15, 23, 42, 0.08);
         box-sizing: border-box;
+        -moz-user-select: none;
         user-select: none;
+        -moz-window-dragging: no-drag;
+        touch-action: none;
         transition: border-color 0.15s ease, opacity 0.14s ease;
+      }
+      .ptz-card.ptz-is-dragging,
+      .ptz-card.ptz-is-dragging * {
+        cursor: grabbing !important;
       }
       .ptz-card.ptz-dark {
         background: #202124;
@@ -739,13 +1669,72 @@
       .ptz-body {
         flex: 1 1 auto;
         overflow-y: auto;
-        padding: 28px 18px 12px 18px;
+        padding: 30px 18px 12px 18px;
         letter-spacing: 0.2px;
         word-break: break-word;
+        cursor: default;
+      }
+      .ptz-card.ptz-free-drag .ptz-body {
         cursor: grab;
       }
-      .ptz-body:active {
+      .ptz-card.ptz-free-drag .ptz-body:active {
         cursor: grabbing;
+      }
+      .ptz-pin-btn {
+        position: absolute;
+        top: 6px;
+        left: 8px;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 7px;
+        border: 1px solid rgba(15, 23, 42, 0.1);
+        background: rgba(250, 250, 248, 0.94);
+        color: #6b7280;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+        cursor: pointer;
+        opacity: 0.72;
+        z-index: 4;
+        transition: opacity 0.14s ease, color 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+      }
+      .ptz-pin-btn svg {
+        width: 13px;
+        height: 13px;
+        transform: rotate(36deg);
+        transition: transform 0.18s ease;
+      }
+      .ptz-card:hover .ptz-pin-btn,
+      .ptz-pin-btn.ptz-pinned {
+        opacity: 1;
+      }
+      .ptz-pin-btn:hover {
+        background: rgba(15, 23, 42, 0.08);
+        color: #374151;
+      }
+      .ptz-pin-btn.ptz-pinned {
+        color: #0284c7;
+        background: rgba(2, 132, 199, 0.12);
+        border-color: rgba(2, 132, 199, 0.34);
+      }
+      .ptz-pin-btn.ptz-pinned svg {
+        transform: rotate(0deg);
+      }
+      .ptz-card.ptz-dark .ptz-pin-btn {
+        background: rgba(32, 33, 36, 0.94);
+        border-color: rgba(255, 255, 255, 0.12);
+        color: #9ca3af;
+      }
+      .ptz-card.ptz-dark .ptz-pin-btn:hover {
+        background: rgba(255, 255, 255, 0.12);
+        color: #e5e7eb;
+      }
+      .ptz-card.ptz-dark .ptz-pin-btn.ptz-pinned {
+        color: #38bdf8;
+        background: rgba(56, 189, 248, 0.18);
+        border-color: rgba(56, 189, 248, 0.42);
       }
       .ptz-body p {
         margin: 0 0 11px 0;
@@ -756,6 +1745,145 @@
       }
       .ptz-body.ptz-muted {
         color: #7a808d;
+      }
+      .ptz-body strong {
+        font-weight: 650;
+      }
+      .ptz-body em {
+        font-style: italic;
+      }
+      .ptz-body del {
+        opacity: 0.65;
+      }
+      .ptz-h {
+        font-weight: 650;
+        line-height: 1.4;
+      }
+      .ptz-h1 { font-size: 1.16em; }
+      .ptz-h2 { font-size: 1.08em; }
+      .ptz-h3 { font-size: 1.02em; }
+      .ptz-list {
+        margin: 0 0 10px 0;
+        padding-left: 1.35em;
+      }
+      .ptz-list li {
+        margin-bottom: 4px;
+      }
+      .ptz-list li:last-child {
+        margin-bottom: 0;
+      }
+      .ptz-quote {
+        margin: 0 0 10px 0;
+        padding: 4px 10px;
+        border-left: 3px solid rgba(2, 132, 199, 0.45);
+        background: rgba(15, 23, 42, 0.03);
+        border-radius: 0 6px 6px 0;
+      }
+      .ptz-card.ptz-dark .ptz-quote {
+        border-left-color: rgba(56, 189, 248, 0.5);
+        background: rgba(255, 255, 255, 0.04);
+      }
+      .ptz-hr {
+        border: none;
+        border-top: 1px solid rgba(15, 23, 42, 0.1);
+        margin: 8px 0;
+      }
+      .ptz-card.ptz-dark .ptz-hr {
+        border-top-color: rgba(255, 255, 255, 0.12);
+      }
+      .ptz-inline-code {
+        font-family: 'Cascadia Code', 'Consolas', 'JetBrains Mono', monospace;
+        font-size: 0.88em;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: rgba(15, 23, 42, 0.065);
+        border: 1px solid rgba(15, 23, 42, 0.07);
+      }
+      .ptz-card.ptz-dark .ptz-inline-code {
+        background: rgba(255, 255, 255, 0.09);
+        border-color: rgba(255, 255, 255, 0.1);
+      }
+      .ptz-code-block {
+        margin: 0 0 10px 0;
+        padding: 8px 10px;
+        border-radius: 7px;
+        background: rgba(15, 23, 42, 0.055);
+        border: 1px solid rgba(15, 23, 42, 0.08);
+        overflow-x: auto;
+        font-family: 'Cascadia Code', 'Consolas', 'JetBrains Mono', monospace;
+        font-size: 0.86em;
+        line-height: 1.5;
+        white-space: pre;
+      }
+      .ptz-card.ptz-dark .ptz-code-block {
+        background: rgba(0, 0, 0, 0.32);
+        border-color: rgba(255, 255, 255, 0.1);
+      }
+      .ptz-cite {
+        display: inline-block;
+        margin: 0 1px;
+        padding: 0 4px;
+        font-size: 0.72em;
+        line-height: 1.35;
+        vertical-align: super;
+        border-radius: 4px;
+        color: #64748b;
+        background: rgba(15, 23, 42, 0.055);
+        opacity: 0.62;
+        transition: opacity 0.15s ease, color 0.15s ease;
+        cursor: help;
+      }
+      .ptz-cite:hover {
+        opacity: 1;
+        color: #0284c7;
+        background: rgba(2, 132, 199, 0.12);
+      }
+      .ptz-card.ptz-dark .ptz-cite {
+        color: #94a3b8;
+        background: rgba(255, 255, 255, 0.08);
+      }
+      .ptz-card.ptz-dark .ptz-cite:hover {
+        color: #7dd3fc;
+        background: rgba(56, 189, 248, 0.18);
+      }
+      .ptz-math-inline {
+        display: inline;
+        margin: 0 1px;
+        vertical-align: baseline;
+      }
+      .ptz-math-block {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        margin: 6px 0 10px 0;
+        padding: 8px 12px;
+        border-radius: 7px;
+        background: rgba(15, 23, 42, 0.028);
+        overflow-x: auto;
+      }
+      .ptz-math-block.ptz-has-tag {
+        justify-content: space-between;
+      }
+      .ptz-math-expr {
+        flex: 1 1 auto;
+        text-align: center;
+        white-space: nowrap;
+        overflow-x: auto;
+      }
+      .ptz-math-tag {
+        flex: 0 0 auto;
+        font-size: 0.82em;
+        color: #7a808d;
+        opacity: 0.78;
+        padding-left: 8px;
+        user-select: none;
+      }
+      .ptz-card.ptz-dark .ptz-math-block {
+        background: rgba(255, 255, 255, 0.04);
+      }
+      .ptz-card.ptz-dark .ptz-math-tag {
+        color: #9aa0a6;
       }
       .ptz-top-pill {
         position: absolute;
@@ -953,6 +2081,7 @@
         max-height: 82vh;
         overflow-y: auto;
         pointer-events: auto;
+        -moz-window-dragging: no-drag;
         padding: 14px 16px;
         border-radius: 11px;
         background: #fafaf8;
@@ -976,6 +2105,12 @@
         justify-content: space-between;
         font-weight: 600;
         font-size: 13px;
+        cursor: grab;
+        -moz-user-select: none;
+        user-select: none;
+      }
+      .ptz-typo-head:active {
+        cursor: grabbing;
       }
       .ptz-typo-preview {
         padding: 10px 12px;
@@ -1031,9 +2166,9 @@
   }
 
   class ReaderOverlay {
-    constructor(doc, manager) {
-      this.doc = doc;
-      this.win = doc.defaultView;
+    constructor(doc, manager, winOverride) {
+      this.doc = safeUnwaive(doc);
+      this.win = safeUnwaive(winOverride || (this.doc && this.doc.defaultView));
       this.manager = manager;
       this.cards = [];
       this.armedStitchCard = null;
@@ -1266,6 +2401,45 @@
       head.appendChild(closeBtn);
       dlg.appendChild(head);
 
+      // Allow dragging the Appearance dialog by its header
+      let dlgDragId = null;
+      let dlgSX = 0;
+      let dlgSY = 0;
+      let dlgOL = 0;
+      let dlgOT = 0;
+      head.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || (e.target && e.target.closest && e.target.closest("button"))) return;
+        e.preventDefault();
+        const r = dlg.getBoundingClientRect();
+        dlgDragId = e.pointerId;
+        dlgSX = e.clientX;
+        dlgSY = e.clientY;
+        dlgOL = r.left;
+        dlgOT = r.top;
+        dlg.style.right = "auto";
+        dlg.style.left = `${Math.round(dlgOL)}px`;
+        dlg.style.top = `${Math.round(dlgOT)}px`;
+        this.host.classList.add("ptz-dragging");
+        try { head.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+      head.addEventListener("pointermove", (e) => {
+        if (dlgDragId === null || e.pointerId !== dlgDragId) return;
+        const vw = this.win.innerWidth || 1200;
+        const vh = this.win.innerHeight || 800;
+        const left = Math.max(8, Math.min(vw - 120, dlgOL + (e.clientX - dlgSX)));
+        const top = Math.max(8, Math.min(vh - 80, dlgOT + (e.clientY - dlgSY)));
+        dlg.style.left = `${Math.round(left)}px`;
+        dlg.style.top = `${Math.round(top)}px`;
+      });
+      const endDlgDrag = () => {
+        if (dlgDragId === null) return;
+        try { if (head.hasPointerCapture(dlgDragId)) head.releasePointerCapture(dlgDragId); } catch (_) {}
+        dlgDragId = null;
+        this.host.classList.remove("ptz-dragging");
+      };
+      head.addEventListener("pointerup", endDlgDrag);
+      head.addEventListener("pointercancel", endDlgDrag);
+
       const preview = this.el("div", "ptz-typo-preview");
       dlg.appendChild(preview);
 
@@ -1399,6 +2573,19 @@
       panguRow.appendChild(panguChk);
       dlg.appendChild(panguRow);
 
+      const mdRow = this.el("label", "ptz-typo-row");
+      mdRow.style.cursor = "pointer";
+      mdRow.appendChild(this.el("span", "", t("渲染 Markdown 与 LaTeX 公式", "Render Markdown & LaTeX Math")));
+      const mdChk = this.el("input");
+      mdChk.type = "checkbox";
+      mdChk.checked = cfg.renderMarkdown;
+      mdChk.addEventListener("change", () => {
+        setPref("renderMarkdown", mdChk.checked);
+        this.manager.syncAllAppearance();
+      });
+      mdRow.appendChild(mdChk);
+      dlg.appendChild(mdRow);
+
       const foot = this.el("div", "ptz-typo-row");
       const resetBtn = this.el("button", "ptz-chip", t("恢复默认排版", "Reset Defaults"));
       resetBtn.addEventListener("click", () => {
@@ -1411,6 +2598,7 @@
         setPref("paragraphSpacing", DEFAULTS.paragraphSpacing);
         setPref("maxCardWidth", DEFAULTS.maxCardWidth);
         setPref("panguSpacing", DEFAULTS.panguSpacing);
+        setPref("renderMarkdown", DEFAULTS.renderMarkdown);
         setPref("opacity", DEFAULTS.opacity);
         this.manager.syncAllAppearance();
         this.openAppearanceDialog();
@@ -1467,6 +2655,24 @@
             this.manager.syncAllAppearance();
           },
         },
+        {
+          label: t("渲染 Markdown 与数学公式", "Render Markdown & Math"),
+          checked: cfg.renderMarkdown,
+          onClick: () => {
+            setPref("renderMarkdown", !cfg.renderMarkdown);
+            this.manager.syncAllAppearance();
+          },
+        },
+        { separator: true },
+        { header: t("参考文献引用处理", "Citation Handling") },
+        ...Object.keys(CITATION_MODES).map((k) => ({
+          label: isZhLocale() ? CITATION_MODES[k].descZh : CITATION_MODES[k].descEn,
+          checked: k === cfg.citationMode,
+          onClick: () => {
+            setPref("citationMode", k);
+            for (const c of this.cards) c.setCitationMode(k, false);
+          },
+        })),
         { separator: true },
         { header: t("切换默认模型", "Default Local Model") },
         ...models.map((m) => ({
@@ -1511,6 +2717,8 @@
       this.cache = new Map();
       this.activeModel = getSettings().model;
       this.activeStyle = getSettings().style;
+      this.citationMode = getSettings().citationMode;
+      this._translatedWithoutCitations = false;
       this.currentText = "";
       this.abortCtrl = null;
       this.splitOpen = false;
@@ -1524,7 +2732,8 @@
       this.reader = (placement && placement.reader) || null;
       this.annotationSeed = (placement && placement.annotationSeed) || null;
       this.savedAnnotationKey = (this.annotationSeed && (this.annotationSeed.key || this.annotationSeed.id)) || null;
-      this.followScroll = Boolean(placement && placement.followScroll && this.scrollEl);
+      this.isPinned = true; // Pinned (blue tack) by default: locked in place & follows PDF scroll
+      this.followScroll = Boolean(this.isPinned && this.scrollEl);
       this._lastScrollTop = this.scrollEl ? this.scrollEl.scrollTop : 0;
       this._lastScrollLeft = this.scrollEl ? this.scrollEl.scrollLeft : 0;
       this._onScroll = this._onScroll.bind(this);
@@ -1556,20 +2765,32 @@
       this.stitchBanner.appendChild(cancelStitch);
       this.root.appendChild(this.stitchBanner);
 
-      // Top-right action pill
-      this.topPill = o.el("div", "ptz-top-pill");
-
-      this.btnFollow = o.el("button", "ptz-pill-btn", this.followScroll ? t("跟随", "Follow") : t("自由", "Float"));
-      this.btnFollow.title = t("切换「跟随段落滚动」或「固定位置」", "Toggle follow PDF scroll vs free position");
-      if (this.followScroll) this.btnFollow.classList.add("ptz-active");
-      this.btnFollow.addEventListener("click", (e) => {
+      // Top-left pushpin lock button (Blue = pinned/locked + follow scroll, Grey = free drag)
+      this.btnPin = o.el("button", "ptz-pin-btn");
+      this.btnPin.type = "button";
+      const pinSvg = o.doc.createElementNS(SVG_NS, "svg");
+      pinSvg.setAttribute("viewBox", "0 0 24 24");
+      pinSvg.setAttribute("fill", "currentColor");
+      const pinPath = o.doc.createElementNS(SVG_NS, "path");
+      pinPath.setAttribute(
+        "d",
+        "M16 3a1 1 0 0 1 .7.29l4 4a1 1 0 0 1-.29 1.63l-2.36.94-3.36 3.36.7 3.5a1 1 0 0 1-1.69.9L10.5 14.4l-5.3 5.3a1 1 0 0 1-1.4-1.4l5.3-5.3-3.22-3.22a1 1 0 0 1 .9-1.69l3.5.7 3.36-3.36.94-2.36A1 1 0 0 1 16 3z"
+      );
+      pinSvg.appendChild(pinPath);
+      this.btnPin.appendChild(pinSvg);
+      this.btnPin.addEventListener("click", (e) => {
         e.stopPropagation();
-        if (!this.scrollEl) return;
-        this.setFollowScroll(!this.followScroll);
+        this.setPinned(!this.isPinned);
         this.showToast(
-          this.followScroll ? t("已开启：跟随段落滚动", "Follow scroll ON") : t("已切换：自由拖动固定", "Free position mode")
+          this.isPinned
+            ? t("📌 已固定（锁定位置并跟随段落）", "📌 Pinned (locked & following scroll)")
+            : t("已解锁：可按住卡片自由拖动", "Unpinned: drag card freely")
         );
       });
+      this.root.appendChild(this.btnPin);
+
+      // Top-right action pill
+      this.topPill = o.el("div", "ptz-top-pill");
 
       this.btnCopy = o.el("button", "ptz-pill-btn", t("复制", "Copy"));
       this.btnCopy.addEventListener("click", (e) => {
@@ -1602,7 +2823,8 @@
       this.btnPopOut.title = t("弹出为桌面独立 PureRef 浮窗（可拖到 Zotero 窗外/副屏）", "Pop out to native desktop PureRef card");
       this.btnPopOut.addEventListener("click", async (e) => {
         e.stopPropagation();
-        const ok = await sendToDesktopPopup(this.sourceText, this.activeModel, this.activeStyle);
+        const payloadText = this._effectiveSourceText();
+        const ok = await sendToDesktopPopup(payloadText, this.activeModel, this.activeStyle);
         if (ok) {
           this.overlay.closeCard(this);
         } else {
@@ -1617,7 +2839,6 @@
         this.overlay.closeCard(this);
       });
 
-      if (this.scrollEl) this.topPill.appendChild(this.btnFollow);
       this.topPill.appendChild(this.btnCopy);
       if (this.reader && this.annotationSeed) this.topPill.appendChild(this.btnSaveNote);
       this.topPill.appendChild(this.btnStitch);
@@ -1625,6 +2846,7 @@
       this.topPill.appendChild(this.btnPopOut);
       this.topPill.appendChild(this.btnClose);
       this.root.appendChild(this.topPill);
+      this._syncPinVisual();
 
       this.tabsBar = o.el("div", "ptz-tabs");
       this.root.appendChild(this.tabsBar);
@@ -1639,6 +2861,7 @@
         const edited = this.sourceInput.value.trim();
         if (!edited) return;
         this.sourceText = edited;
+        this._updateCitationChip();
         this.cache.clear();
         this._renderTabs();
         this.translate();
@@ -1676,8 +2899,18 @@
         this._openStyleMenu(e.clientX, e.clientY);
       });
 
+      this.chipCite = o.el("button", "ptz-chip", "");
+      this.chipCite.title = t("检测到文献引用：点击切换隐藏 / 淡化角标 / 保留", "Citations detected: click to hide / dim / keep");
+      this.chipCite.style.display = "none";
+      this.chipCite.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this._openCitationMenu(e.clientX, e.clientY);
+      });
+
       footerLeft.appendChild(this.chipModel);
       footerLeft.appendChild(this.chipStyle);
+      footerLeft.appendChild(this.chipCite);
+      this._updateCitationChip();
 
       this.statusEl = o.el("span", "ptz-status", "");
       footer.appendChild(footerLeft);
@@ -1717,15 +2950,78 @@
       return isZhLocale() ? m.zh : m.en;
     }
 
-    setFollowScroll(enabled) {
-      this.followScroll = Boolean(enabled && this.scrollEl);
+    _citationLabel(mode) {
+      const m = CITATION_MODES[mode] || CITATION_MODES.dim;
+      return isZhLocale() ? m.zh : m.en;
+    }
+
+    _effectiveSourceText() {
+      if (this.citationMode === "hide") {
+        const res = stripCitations(this.sourceText);
+        return res.text || this.sourceText;
+      }
+      return this.sourceText;
+    }
+
+    _updateCitationChip() {
+      if (!this.chipCite) return;
+      const count = findCitations(this.sourceText).length;
+      if (count > 0) {
+        this.chipCite.style.display = "";
+        this.chipCite.textContent = t(
+          `引用(${count}): ${this._citationLabel(this.citationMode)} ▾`,
+          `Refs(${count}): ${this._citationLabel(this.citationMode)} ▾`
+        );
+      } else {
+        this.chipCite.style.display = "none";
+      }
+    }
+
+    setCitationMode(mode, persist = true) {
+      if (!CITATION_MODES[mode]) return;
+      if (persist) setPref("citationMode", mode);
+      const prevHide = this.citationMode === "hide";
+      const nextHide = mode === "hide";
+      this.citationMode = mode;
+      this._updateCitationChip();
+      const hasCites = findCitations(this.sourceText).length > 0;
+      if (hasCites && prevHide !== nextHide) {
+        this.cache.clear();
+        this._renderTabs();
+        this.showToast(
+          nextHide
+            ? t("已剥离参考文献引用，重新翻译中…", "Stripped citations, re-translating…")
+            : t("已恢复参考文献引用，重新翻译中…", "Restored citations, re-translating…")
+        );
+        this.translate();
+      } else if (this.currentText) {
+        this._renderParagraphs(this.currentText, false);
+        this.showToast(this._citationLabel(mode), 1100);
+      }
+    }
+
+    _syncPinVisual() {
+      if (!this.btnPin) return;
+      this.btnPin.classList.toggle("ptz-pinned", this.isPinned);
+      this.root.classList.toggle("ptz-free-drag", !this.isPinned);
+      this.btnPin.title = this.isPinned
+        ? t("已固定（蓝色：锁定防误拖，跟随段落滚动）· 点击切为灰色自由拖动", "Pinned (Blue: locked & follows scroll) · Click for free drag")
+        : t("自由拖动（灰色：按住卡片可任意拖动）· 点击切为蓝色固定位置", "Unpinned (Grey: drag freely) · Click to pin & lock");
+    }
+
+    setPinned(pinned) {
+      this.isPinned = Boolean(pinned);
+      this.followScroll = Boolean(this.isPinned && this.scrollEl);
       if (this.scrollEl) {
         this._lastScrollTop = this.scrollEl.scrollTop;
         this._lastScrollLeft = this.scrollEl.scrollLeft;
       }
       this.root.classList.remove("ptz-offscreen");
-      this.btnFollow.classList.toggle("ptz-active", this.followScroll);
-      this.btnFollow.textContent = this.followScroll ? t("跟随", "Follow") : t("自由", "Float");
+      this._syncPinVisual();
+    }
+
+    setFollowScroll(enabled) {
+      this.setPinned(enabled);
     }
 
     _onScroll() {
@@ -1777,6 +3073,7 @@
       this.stitchHistory.push(this.sourceText);
       this.sourceText = stitchSegments(this.sourceText, nextFragment);
       this.sourceInput.value = this.sourceText;
+      this._updateCitationChip();
       this.cache.clear();
       this._renderTabs();
       this.root.style.width = `${this._preferredWidth()}px`;
@@ -1795,6 +3092,7 @@
       if (!this.stitchHistory.length) return;
       this.sourceText = this.stitchHistory.pop();
       this.sourceInput.value = this.sourceText;
+      this._updateCitationChip();
       this.cache.clear();
       this._renderTabs();
       this.showToast(t("已撤回上次续接", "Undid last stitch"));
@@ -1888,10 +3186,14 @@
 
     _renderParagraphs(text, muted = false) {
       const cfg = getSettings();
+      const effCfg = { ...cfg, citationMode: this.citationMode || cfg.citationMode };
       this.bodyEl.classList.toggle("ptz-muted", muted);
+      if (!muted && effCfg.renderMarkdown) {
+        renderRichMarkdown(this.overlay.doc, this.bodyEl, text, effCfg);
+        return;
+      }
       while (this.bodyEl.firstChild) this.bodyEl.removeChild(this.bodyEl.firstChild);
-      const display = muted || !cfg.panguSpacing ? String(text || "") : panguSpacing(String(text || ""));
-      const paras = display
+      const paras = String(text || "")
         .split(/\n+/)
         .map((p) => p.trim())
         .filter(Boolean);
@@ -1900,9 +3202,14 @@
         return;
       }
       paras.forEach((p, idx) => {
-        const node = this.overlay.el("p", "", p);
-        node.style.lineHeight = String(cfg.lineHeight);
-        node.style.marginBottom = idx === paras.length - 1 ? "0px" : `${cfg.paragraphSpacing}px`;
+        const node = this.overlay.el("p");
+        node.style.lineHeight = String(effCfg.lineHeight);
+        node.style.marginBottom = idx === paras.length - 1 ? "0px" : `${effCfg.paragraphSpacing}px`;
+        if (muted) {
+          node.textContent = p;
+        } else {
+          appendProseWithCitations(this.overlay.doc, node, p, effCfg);
+        }
         this.bodyEl.appendChild(node);
       });
     }
@@ -1957,8 +3264,10 @@
 
       try {
         let rawAcc = "";
+        const sourceForModel = this._effectiveSourceText();
+        this._translatedWithoutCitations = this.citationMode === "hide" && sourceForModel !== this.sourceText;
         const metrics = await streamLocalTranslate({
-          text: this.sourceText,
+          text: sourceForModel,
           model,
           style,
           targetLang: cfg.targetLang,
@@ -1972,7 +3281,7 @@
             this._renderParagraphs(rawAcc, false);
           },
         });
-        const finalOut = cleanModelOutput(rawAcc, cfg.panguSpacing);
+        const finalOut = cleanModelOutput(rawAcc, !cfg.renderMarkdown && cfg.panguSpacing);
         this.currentText = finalOut;
         this._renderParagraphs(finalOut || t("（未返回译文）", "(Empty response)"), !finalOut);
         const sec = (metrics.total / 1000).toFixed(2);
@@ -2016,29 +3325,26 @@
         onMiddle(e);
       });
       this.root.addEventListener("auxclick", onMiddle);
+      this.root.addEventListener("dragstart", (e) => e.preventDefault());
 
-      // Double-click translation body -> copy
-      this.bodyEl.addEventListener("dblclick", (e) => {
-        e.stopPropagation();
-        this._copyTranslation();
-      });
-
-      // Smooth drag with full-viewport iframe drag shield (never drops over PDF iframe!)
+      // Smooth drag using Pointer Events + setPointerCapture (same pattern as Zotero's own UtilityPopup)
+      // plus full-viewport drag shield & window fallbacks so PDF iframe never steals events.
       let dragging = false;
       let moved = false;
+      let activePointerId = null;
       let startX = 0;
       let startY = 0;
       let origL = 0;
       let origT = 0;
+      let lastDragEndTs = 0;
 
-      const onMove = (e) => {
-        if (!dragging) return;
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
-        if (!moved && Math.hypot(dx, dy) < 4) return;
+      const applyPos = (clientX, clientY) => {
+        const dx = clientX - startX;
+        const dy = clientY - startY;
+        if (!moved && Math.hypot(dx, dy) < 3) return;
         if (!moved) {
           moved = true;
-          this.overlay.host.classList.add("ptz-dragging");
+          this.root.classList.add("ptz-is-dragging");
           if (this.followScroll) this.setFollowScroll(false);
         }
         const vw = this.win.innerWidth || 1200;
@@ -2046,31 +3352,127 @@
         const cw = this.root.offsetWidth || 360;
         this.left = Math.max(-cw + 80, Math.min(vw - 80, origL + dx));
         this.top = Math.max(4, Math.min(vh - 44, origT + dy));
+        this.root.style.inset = "auto";
+        this.root.style.right = "auto";
+        this.root.style.bottom = "auto";
+        this.root.style.transform = "none";
         this.root.style.left = `${Math.round(this.left)}px`;
         this.root.style.top = `${Math.round(this.top)}px`;
       };
 
-      const onUp = () => {
+      const onPointerMove = (e) => {
         if (!dragging) return;
-        dragging = false;
-        moved = false;
-        this.overlay.host.classList.remove("ptz-dragging");
-        this.win.removeEventListener("mousemove", onMove, true);
-        this.win.removeEventListener("mouseup", onUp, true);
+        if (activePointerId !== null && e.pointerId !== undefined && e.pointerId !== activePointerId) return;
+        if (typeof e.buttons === "number" && (e.buttons & 1) === 0) {
+          finishDrag();
+          return;
+        }
+        applyPos(e.clientX, e.clientY);
       };
 
-      this.root.addEventListener("mousedown", (e) => {
+      const finishDrag = () => {
+        if (!dragging) return;
+        const wasMoved = moved;
+        dragging = false;
+        moved = false;
+        if (activePointerId !== null) {
+          try {
+            if (typeof this.root.hasPointerCapture === "function" && this.root.hasPointerCapture(activePointerId)) {
+              this.root.releasePointerCapture(activePointerId);
+            }
+          } catch (_) {}
+          activePointerId = null;
+        }
+        this.root.classList.remove("ptz-is-dragging");
+        if (this.overlay && this.overlay.host) {
+          this.overlay.host.classList.remove("ptz-dragging");
+        }
+        try {
+          this.win.removeEventListener("pointermove", onPointerMove, true);
+          this.win.removeEventListener("pointerup", finishDrag, true);
+          this.win.removeEventListener("pointercancel", finishDrag, true);
+          this.win.removeEventListener("mousemove", onPointerMove, true);
+          this.win.removeEventListener("mouseup", finishDrag, true);
+          this.win.removeEventListener("blur", finishDrag, true);
+        } catch (_) {}
+        if (wasMoved) lastDragEndTs = Date.now();
+      };
+
+      this._cleanupDrag = finishDrag;
+
+      this.root.addEventListener("pointerdown", (e) => {
         if (e.button !== 0) return;
-        const tag = ((e.target && e.target.tagName) || "").toLowerCase();
-        if (tag === "button" || tag === "textarea" || tag === "input") return;
+        // Card only drags when unpinned (grey tack); when pinned (blue tack), it stays locked so
+        // scrolling long formulas or interacting inside the card never accidentally moves the window!
+        if (this.isPinned) return;
+        const target = e.target;
+        const tag = ((target && target.tagName) || "").toLowerCase();
+        if (tag === "button" || tag === "textarea" || tag === "input" || tag === "select" || tag === "a") return;
+        if (target && typeof target.closest === "function" && target.closest("button, textarea, input, select, a")) {
+          return;
+        }
+        // Let the user grab the horizontal scrollbar of wide math/code blocks without triggering card drag
+        const scrollBox =
+          target && typeof target.closest === "function"
+            ? target.closest(".ptz-math-expr, .ptz-math-block, .ptz-code-block")
+            : null;
+        if (scrollBox && scrollBox.scrollWidth > scrollBox.clientWidth) {
+          const sbr = scrollBox.getBoundingClientRect();
+          if (e.clientY >= sbr.bottom - 14) return;
+        }
+        // Let the user grab the vertical scrollbar of .ptz-body without triggering card drag
+        if (target === this.bodyEl && this.bodyEl.scrollHeight > this.bodyEl.clientHeight) {
+          const br = this.bodyEl.getBoundingClientRect();
+          if (e.clientX >= br.right - 14) return;
+        }
+
+        e.preventDefault();
+        this.overlay.bringToFront(this);
+
+        const rect = this.root.getBoundingClientRect();
         dragging = true;
         moved = false;
+        activePointerId = e.pointerId !== undefined ? e.pointerId : null;
         startX = e.clientX;
         startY = e.clientY;
-        origL = this.left;
-        origT = this.top;
-        this.win.addEventListener("mousemove", onMove, true);
-        this.win.addEventListener("mouseup", onUp, true);
+        origL = Number.isFinite(rect.left) ? rect.left : this.left;
+        origT = Number.isFinite(rect.top) ? rect.top : this.top;
+        this.left = origL;
+        this.top = origT;
+
+        if (this.overlay && this.overlay.host) {
+          this.overlay.host.classList.add("ptz-dragging");
+        }
+        if (activePointerId !== null && typeof this.root.setPointerCapture === "function") {
+          try {
+            this.root.setPointerCapture(activePointerId);
+          } catch (_) {}
+        }
+        this.win.addEventListener("pointermove", onPointerMove, true);
+        this.win.addEventListener("pointerup", finishDrag, true);
+        this.win.addEventListener("pointercancel", finishDrag, true);
+        this.win.addEventListener("mousemove", onPointerMove, true);
+        this.win.addEventListener("mouseup", finishDrag, true);
+        this.win.addEventListener("blur", finishDrag, true);
+      });
+
+      this.root.addEventListener("pointermove", onPointerMove);
+      this.root.addEventListener("pointerup", finishDrag);
+      this.root.addEventListener("pointercancel", finishDrag);
+
+      // Double-click translation body -> copy (bound on root so pointer capture never swallows it)
+      this.root.addEventListener("dblclick", (e) => {
+        if (Date.now() - lastDragEndTs < 260) return;
+        const target = e.target;
+        if (
+          target &&
+          typeof target.closest === "function" &&
+          target.closest("button, textarea, input, select, a, .ptz-top-pill, .ptz-footer, .ptz-tabs, .ptz-source-pane")
+        ) {
+          return;
+        }
+        e.stopPropagation();
+        this._copyTranslation();
       });
 
       // Ctrl+Wheel font zoom, Alt+Wheel opacity
@@ -2156,6 +3558,23 @@
       ]);
     }
 
+    _openCitationMenu(x, y) {
+      const found = findCitations(this.sourceText);
+      const preview = found.slice(0, 4).map((h) => h.raw).join("  ");
+      this.overlay.openMenu(x, y, [
+        {
+          header: preview
+            ? t(`检测到 ${found.length} 处引用：${preview}`, `Detected ${found.length} refs: ${preview}`)
+            : t("参考文献引用处理", "Citation Handling"),
+        },
+        ...Object.keys(CITATION_MODES).map((k) => ({
+          label: isZhLocale() ? CITATION_MODES[k].descZh : CITATION_MODES[k].descEn,
+          checked: k === this.citationMode,
+          onClick: () => this.setCitationMode(k, true),
+        })),
+      ]);
+    }
+
     _openContextMenu(x, y) {
       const cfg = getSettings();
       const items = [
@@ -2197,17 +3616,34 @@
       if (this.stitchHistory.length > 0) {
         items.push({ label: t("撤回上次续接", "Undo Last Stitch"), onClick: () => this.undoStitch() });
       }
-      if (this.scrollEl) {
-        items.push({
-          label: t("跟随文献段落滚动", "Follow PDF Paragraph Scroll"),
-          checked: this.followScroll,
-          onClick: () => this.setFollowScroll(!this.followScroll),
-        });
-      }
+      items.push({
+        label: this.isPinned
+          ? t("解锁自由拖动（灰图钉）", "Unpin for Free Drag (Grey Pin)")
+          : t("固定位置并跟随段落（蓝图钉）", "Pin & Lock Position (Blue Pin)"),
+        checked: this.isPinned,
+        onClick: () => this.setPinned(!this.isPinned),
+      });
       items.push({
         label: t("水平分栏对照原文", "Side-by-Side Compare"),
         checked: this.splitOpen,
         onClick: () => this.toggleSplit(),
+      });
+      items.push({ separator: true });
+      items.push({ header: t("参考文献引用处理", "Citation Handling") });
+      for (const k of Object.keys(CITATION_MODES)) {
+        items.push({
+          label: isZhLocale() ? CITATION_MODES[k].descZh : CITATION_MODES[k].descEn,
+          checked: k === this.citationMode,
+          onClick: () => this.setCitationMode(k, true),
+        });
+      }
+      items.push({
+        label: t("渲染 Markdown 与数学公式", "Render Markdown & Math"),
+        checked: cfg.renderMarkdown,
+        onClick: () => {
+          setPref("renderMarkdown", !cfg.renderMarkdown);
+          this.overlay.manager.syncAllAppearance();
+        },
       });
       items.push({ separator: true });
       items.push({ header: t("目标语言", "Target Language") });
@@ -2268,6 +3704,11 @@
     }
 
     destroy() {
+      if (typeof this._cleanupDrag === "function") {
+        try {
+          this._cleanupDrag();
+        } catch (_) {}
+      }
       if (this.abortCtrl) {
         try {
           this.abortCtrl.abort();
@@ -2305,21 +3746,24 @@
       if (models && models.length) this.installedModels = models;
     }
 
-    getOrCreateReader(doc) {
-      if (!doc) return null;
-      let ov = this.readers.get(doc);
+    getOrCreateReader(doc, reader) {
+      const cleanWin = (reader && reader._iframeWindow) || safeUnwaive(doc && doc.defaultView);
+      const cleanDoc = (cleanWin && cleanWin.document) || safeUnwaive(doc);
+      if (!cleanDoc) return null;
+      let ov = this.readers.get(cleanDoc);
       if (!ov) {
-        ov = new ReaderOverlay(doc, this);
-        this.readers.set(doc, ov);
+        ov = new ReaderOverlay(cleanDoc, this, cleanWin);
+        this.readers.set(cleanDoc, ov);
       }
       return ov;
     }
 
     detachReader(doc) {
-      const ov = this.readers.get(doc);
+      const cleanDoc = safeUnwaive(doc);
+      const ov = this.readers.get(cleanDoc);
       if (ov) {
         ov.destroy();
-        this.readers.delete(doc);
+        this.readers.delete(cleanDoc);
       }
     }
 
@@ -2441,7 +3885,7 @@
           const cleaned = cleanPdfText(rawText);
           if (!cleaned || !doc) return;
 
-          const ov = this.getOrCreateReader(doc);
+          const ov = this.getOrCreateReader(doc, reader);
           if (!ov) return;
 
           if (ov.armedStitchCard) {
@@ -2511,10 +3955,10 @@
         }
       };
 
-      this._toolbarHandler = ({ doc, append }) => {
+      this._toolbarHandler = ({ reader, doc, append }) => {
         try {
           if (!doc || typeof append !== "function") return;
-          const ov = this.getOrCreateReader(doc);
+          const ov = this.getOrCreateReader(doc, reader);
           const btn = doc.createElement("button");
           btn.type = "button";
           btn.className = `toolbar-button ${TOOLBAR_BTN_CLASS}`;
