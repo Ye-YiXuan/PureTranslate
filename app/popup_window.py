@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from functools import lru_cache
 import html
 import re
-from typing import List, Optional
+from typing import Callable, List, Optional, Tuple
 
 from PIL import Image
-from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer, Signal
+from PySide6.QtCore import QByteArray, QEvent, QPoint, QRect, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -14,9 +15,11 @@ from PySide6.QtGui import (
     QFontDatabase,
     QGuiApplication,
     QImage,
+    QPainter,
     QPixmap,
     QTextDocument,
 )
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QFrame,
     QGraphicsDropShadowEffect,
@@ -39,6 +42,13 @@ from .config import (
     list_all_styles,
 )
 from .i18n import resolve_ui_language, tr
+from .rich_academic import (
+    build_academic_html,
+    extract_latex_formulas,
+    find_citations,
+    latex_to_svg,
+    pangu_spacing,
+)
 
 
 SHADOW_MARGIN = 16
@@ -112,6 +122,44 @@ def clean_model_output(text: str, use_pangu: bool = True) -> str:
     return pangu_spacing(s) if use_pangu else s
 
 
+@lru_cache(maxsize=256)
+def _render_svg_math_cached(latex: str, color: str, font_size: int, display_mode: bool) -> Tuple[QImage, int, int]:
+    """Rasterize a LaTeX formula SVG at 2x HiDPI into a crisp transparent QImage."""
+    svg_xml, w, h = latex_to_svg(latex, color=color, font_size=font_size, display_mode=display_mode)
+    dpr = 2
+    img = QImage(w * dpr, h * dpr, QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(Qt.GlobalColor.transparent)
+    renderer = QSvgRenderer(QByteArray(svg_xml.encode("utf-8")))
+    painter = QPainter(img)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+    renderer.render(painter)
+    painter.end()
+    img.setDevicePixelRatio(float(dpr))
+    return img, w, h
+
+
+def register_svg_math_renderer(
+    doc: QTextDocument,
+    color: str,
+    font_size: int,
+) -> Callable[[str, bool], str]:
+    """Return a callback that compiles LaTeX to HiDPI QImage resources on `doc`."""
+    counter = [0]
+
+    def _render(expr: str, display_mode: bool) -> str:
+        try:
+            qimg, w, h = _render_svg_math_cached(expr, color, font_size, display_mode)
+            counter[0] += 1
+            uri = f"ptmath://eq_{counter[0]}"
+            doc.addResource(QTextDocument.ResourceType.ImageResource, QUrl(uri), qimg)
+            return f'<img src="{uri}" width="{w}" height="{h}" style="vertical-align:middle;"/>'
+        except Exception:
+            return f"<i>{html.escape(expr)}</i>"
+
+    return _render
+
+
 def build_editorial_html(
     text: str,
     font_family: str,
@@ -122,35 +170,26 @@ def build_editorial_html(
     letter_spacing: float = 0.2,
     paragraph_spacing: int = 11,
     use_pangu: bool = True,
+    citation_mode: str = "hide",
+    render_markdown: bool = True,
+    is_dark: bool = False,
+    math_renderer: Optional[Callable[[str, bool], str]] = None,
 ) -> str:
-    """Render readable HTML obeying customizable CJK/Latin typography rules."""
-    display = pangu_spacing(text) if (not muted and use_pangu) else text
-    paragraphs = [p.strip() for p in re.split(r"\n+", display) if p.strip()]
-    if not paragraphs:
-        paragraphs = [""]
-
-    lh_pct = int(round(max(1.2, min(2.6, line_height)) * 100))
-    if len(display) <= 24 and "\n" not in display:
-        lh_pct = min(lh_pct, 155)
-    pgap = max(0, min(32, int(paragraph_spacing)))
-    ls = max(0.0, min(4.0, float(letter_spacing)))
-
-    blocks = []
-    for idx, para in enumerate(paragraphs):
-        mb = "0px" if idx == len(paragraphs) - 1 else f"{pgap}px"
-        escaped = html.escape(para)
-        blocks.append(
-            f'<p style="margin:0 0 {mb} 0; line-height:{lh_pct}%;">{escaped}</p>'
-        )
-
-    css_fonts = font_family if ("," in font_family or "'" in font_family) else (
-        f"'{font_family}', 'Microsoft YaHei UI', 'Segoe UI', sans-serif"
-    )
-    return (
-        f'<div style="font-family:{css_fonts}; '
-        f'font-size:{font_size}px; color:{color}; letter-spacing:{ls:.1f}px;">'
-        + "".join(blocks)
-        + "</div>"
+    """Render readable HTML obeying customizable CJK/Latin typography, Markdown, math & citations."""
+    return build_academic_html(
+        text=text,
+        font_family=font_family,
+        font_size=font_size,
+        color=color,
+        muted=muted,
+        line_height=line_height,
+        letter_spacing=letter_spacing,
+        paragraph_spacing=paragraph_spacing,
+        use_pangu=use_pangu,
+        citation_mode=citation_mode,
+        render_markdown=render_markdown,
+        is_dark=is_dark,
+        math_renderer=math_renderer,
     )
 
 
@@ -479,6 +518,7 @@ class TranslationPopup(QWidget):
 
     retranslate_requested = Signal(object, str)
     retranslate_image_requested = Signal(object)
+    extract_latex_requested = Signal(object)
     settings_changed = Signal()
     unload_vram_requested = Signal(object)
     benchmark_requested = Signal()
@@ -652,6 +692,14 @@ class TranslationPopup(QWidget):
         self._btn_copy.clicked.connect(self._copy_translation)
         pill_lay.addWidget(self._btn_copy)
 
+        self._btn_vlm_formula = QPushButton("∑ VLM")
+        self._btn_vlm_formula.setObjectName("PillBtn")
+        self._btn_vlm_formula.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_vlm_formula.setToolTip("使用本地视觉模型重新识别截图中的公式与文字（LaTeX 排版）")
+        self._btn_vlm_formula.clicked.connect(lambda: self.retranslate_image_requested.emit(self))
+        self._btn_vlm_formula.setVisible(False)
+        pill_lay.addWidget(self._btn_vlm_formula)
+
         self._btn_compare = QPushButton("对照")
         self._btn_compare.setObjectName("PillBtn")
         self._btn_compare.setCheckable(True)
@@ -669,25 +717,43 @@ class TranslationPopup(QWidget):
         self._hover_pill.adjustSize()
         self._hover_pill.hide()
 
-        # --- Floating Hover-Only Bottom Pill (Model + Scenario + Multi-Model Compare Tabs) ---
+        # --- Floating Hover-Only Bottom Pill (Model + Scenario + Citation + Clean Compare Row) ---
         self._bottom_pill = QFrame(self.card)
         self._bottom_pill.setObjectName("HoverPill")
-        bp_lay = QHBoxLayout(self._bottom_pill)
-        bp_lay.setContentsMargins(4, 2, 4, 2)
-        bp_lay.setSpacing(2)
-        self._bottom_pill_lay = bp_lay
+        bp_outer = QVBoxLayout(self._bottom_pill)
+        bp_outer.setContentsMargins(4, 2, 4, 2)
+        bp_outer.setSpacing(2)
+
+        bp_row1 = QHBoxLayout()
+        bp_row1.setContentsMargins(0, 0, 0, 0)
+        bp_row1.setSpacing(2)
+        bp_outer.addLayout(bp_row1)
 
         self._btn_model_pill = QPushButton(f"{self._config.default_model} ▾")
         self._btn_model_pill.setObjectName("PillBtn")
         self._btn_model_pill.setCursor(Qt.CursorShape.PointingHandCursor)
         self._btn_model_pill.clicked.connect(self._open_model_picker)
-        bp_lay.addWidget(self._btn_model_pill)
+        bp_row1.addWidget(self._btn_model_pill)
 
         self._btn_style_pill = QPushButton("▾")
         self._btn_style_pill.setObjectName("PillBtn")
         self._btn_style_pill.setCursor(Qt.CursorShape.PointingHandCursor)
         self._btn_style_pill.clicked.connect(self._open_style_picker)
-        bp_lay.addWidget(self._btn_style_pill)
+        bp_row1.addWidget(self._btn_style_pill)
+
+        self._btn_cite_pill = QPushButton("")
+        self._btn_cite_pill.setObjectName("PillBtn")
+        self._btn_cite_pill.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_cite_pill.clicked.connect(self._open_citation_picker)
+        self._btn_cite_pill.setVisible(False)
+        bp_row1.addWidget(self._btn_cite_pill)
+
+        self._compare_row_widget = QWidget()
+        self._bottom_pill_lay = QHBoxLayout(self._compare_row_widget)
+        self._bottom_pill_lay.setContentsMargins(0, 1, 0, 0)
+        self._bottom_pill_lay.setSpacing(2)
+        self._compare_row_widget.setVisible(False)
+        bp_outer.addWidget(self._compare_row_widget)
 
         self._compare_tab_btns: List[QPushButton] = []
         self._bottom_pill.adjustSize()
@@ -757,10 +823,22 @@ class TranslationPopup(QWidget):
         return self._config.translation_style
 
     def _refresh_bottom_pill(self) -> None:
-        self._btn_model_pill.setText(f"{self._active_model_id} ▾")
+        short_model = self._active_model_id if len(self._active_model_id) <= 22 else (self._active_model_id[:20] + "…")
+        self._btn_model_pill.setText(f"{short_model} ▾")
+        self._btn_model_pill.setToolTip(self._active_model_id)
         self._btn_style_pill.setText(f"{self._style_display_label()} ▾")
 
-        # Rebuild instant multi-model compare tabs when >= 2 models have outputs on this card
+        cite_cnt = len(find_citations(self._source_text))
+        if cite_cnt > 0:
+            cmode = getattr(self._config, "citation_mode", "hide")
+            zh = resolve_ui_language(self._config.ui_language) == "zh"
+            cm_lbl = {"hide": "隐藏" if zh else "Hide", "dim": "淡化" if zh else "Dim", "keep": "保留" if zh else "Keep"}.get(cmode, cmode)
+            self._btn_cite_pill.setText(f"{'引用' if zh else 'Refs'}({cite_cnt}):{cm_lbl} ▾")
+            self._btn_cite_pill.setVisible(True)
+        else:
+            self._btn_cite_pill.setVisible(False)
+
+        # Rebuild instant multi-model compare tabs on dedicated row (never overlaps buttons!)
         for btn in self._compare_tab_btns:
             self._bottom_pill_lay.removeWidget(btn)
             btn.deleteLater()
@@ -768,7 +846,9 @@ class TranslationPopup(QWidget):
 
         if len(self._model_outputs) >= 2:
             for mid in self._model_outputs.keys():
-                b = QPushButton(mid)
+                lbl = mid if len(mid) <= 18 else (mid[:16] + "…")
+                b = QPushButton(lbl)
+                b.setToolTip(mid)
                 b.setObjectName("PillBtn")
                 b.setCheckable(True)
                 b.setChecked(mid == self._active_model_id)
@@ -776,6 +856,9 @@ class TranslationPopup(QWidget):
                 b.clicked.connect(lambda _, m=mid: self._switch_cached_model_view(m))
                 self._bottom_pill_lay.addWidget(b)
                 self._compare_tab_btns.append(b)
+            self._compare_row_widget.setVisible(True)
+        else:
+            self._compare_row_widget.setVisible(False)
 
         self._bottom_pill.adjustSize()
         self._position_overlays()
@@ -831,12 +914,16 @@ class TranslationPopup(QWidget):
         self._last_pil_image = image
         self._btn_tab_img.setVisible(image is not None)
         self._btn_stick_img.setVisible(image is not None)
+        self._btn_vlm_formula.setVisible(image is not None)
+        self._hover_pill.adjustSize()
+        self._position_overlays()
         if image is not None and self._side_mode == "image":
             self._refresh_side_image()
 
     def set_source_text(self, text: str, show_panel: bool = False) -> None:
         self._source_text = text
         self._src_edit.setPlainText(text)
+        self._refresh_bottom_pill()
         if show_panel:
             self.set_side_mode("text")
 
@@ -871,9 +958,8 @@ class TranslationPopup(QWidget):
 
     def finalize_translation(self, model_id: Optional[str] = None) -> None:
         if self._translation_text:
-            self._translation_text = clean_model_output(
-                self._translation_text, use_pangu=self._config.pangu_spacing
-            )
+            use_pangu = (not getattr(self._config, "render_markdown", True)) and self._config.pangu_spacing
+            self._translation_text = clean_model_output(self._translation_text, use_pangu=use_pangu)
             mid = model_id or self._active_model_id or self._config.default_model
             self._active_model_id = mid
             self._model_outputs[mid] = self._translation_text
@@ -902,16 +988,28 @@ class TranslationPopup(QWidget):
         else:
             self._main_layout.setContentsMargins(22, 17, 22, 17)
 
+        preset = THEME_PRESETS.get(self._config.theme, THEME_PRESETS["light"])
+        is_dark = preset["is_dark"] == "1"
+        txt_color = self._text_color(muted)
+        math_cb = (
+            register_svg_math_renderer(self._main_view.document(), color=txt_color, font_size=self._config.font_size)
+            if (not muted and getattr(self._config, "render_markdown", True))
+            else None
+        )
         html_doc = build_editorial_html(
             display,
             font_family=self._font_stack,
             font_size=self._config.font_size,
-            color=self._text_color(muted),
+            color=txt_color,
             muted=muted,
             line_height=self._config.line_height,
             letter_spacing=self._config.letter_spacing,
             paragraph_spacing=self._config.paragraph_spacing,
             use_pangu=self._config.pangu_spacing,
+            citation_mode=getattr(self._config, "citation_mode", "hide"),
+            render_markdown=getattr(self._config, "render_markdown", True),
+            is_dark=is_dark,
+            math_renderer=math_cb,
         )
         self._main_view.setHtml(html_doc)
 
@@ -1012,17 +1110,28 @@ class TranslationPopup(QWidget):
 
         doc = QTextDocument()
         doc.setDocumentMargin(0)
+        preset = THEME_PRESETS.get(self._config.theme, THEME_PRESETS["light"])
+        txt_color = self._text_color(muted)
+        math_cb = (
+            register_svg_math_renderer(doc, color=txt_color, font_size=self._config.font_size)
+            if (not muted and getattr(self._config, "render_markdown", True))
+            else None
+        )
         doc.setHtml(
             build_editorial_html(
                 display,
                 font_family=self._font_stack,
                 font_size=self._config.font_size,
-                color=self._text_color(muted),
+                color=txt_color,
                 muted=muted,
                 line_height=self._config.line_height,
                 letter_spacing=self._config.letter_spacing,
                 paragraph_spacing=self._config.paragraph_spacing,
                 use_pangu=self._config.pangu_spacing,
+                citation_mode=getattr(self._config, "citation_mode", "hide"),
+                render_markdown=getattr(self._config, "render_markdown", True),
+                is_dark=(preset["is_dark"] == "1"),
+                math_renderer=math_cb,
             )
         )
 
@@ -1312,16 +1421,40 @@ class TranslationPopup(QWidget):
             act_copy_src.triggered.connect(self._copy_source)
             menu.addAction(act_copy_src)
 
+        if extract_latex_formulas(self._translation_text):
+            act_copy_tex = QAction(self._t("ctx_copy_latex"), menu)
+            act_copy_tex.triggered.connect(self._copy_latex)
+            menu.addAction(act_copy_tex)
+
         act_cmp = QAction(self._t("ctx_cmp_close") if self._side_mode else self._t("ctx_cmp_open"), menu)
         act_cmp.triggered.connect(self.toggle_compare_drawer)
         menu.addAction(act_cmp)
 
         if self._last_pil_image is not None:
+            act_vlm_f = QAction(self._t("ctx_vlm_formula"), menu)
+            act_vlm_f.triggered.connect(lambda: self.retranslate_image_requested.emit(self))
+            menu.addAction(act_vlm_f)
+
+            act_vlm_tex = QAction(self._t("ctx_vlm_latex"), menu)
+            act_vlm_tex.triggered.connect(lambda: self.extract_latex_requested.emit(self))
+            menu.addAction(act_vlm_tex)
+
             act_stick = QAction(self._t("ctx_sticker"), menu)
             act_stick.triggered.connect(self.spawn_image_sticker)
             menu.addAction(act_stick)
 
         menu.addSeparator()
+
+        # Academic citation handling submenu
+        c_menu = menu.addMenu(self._t("ctx_citations"))
+        c_menu.setStyleSheet(qss)
+        self._populate_citations_menu(c_menu)
+
+        act_md = QAction(self._t("ctx_render_md"), menu)
+        act_md.setCheckable(True)
+        act_md.setChecked(bool(getattr(self._config, "render_markdown", True)))
+        act_md.triggered.connect(lambda c: self._toggle_cfg("render_markdown", c, "Markdown ON" if c else "Plain Text"))
+        menu.addAction(act_md)
 
         # Switch model (raw model IDs, preserves compare tabs on card!)
         m_menu = menu.addMenu(self._t("ctx_models"))
@@ -1463,6 +1596,38 @@ class TranslationPopup(QWidget):
             s_group.addAction(act)
             s_menu.addAction(act)
 
+    def _populate_citations_menu(self, c_menu: QMenu) -> None:
+        c_group = QActionGroup(c_menu)
+        c_group.setExclusive(True)
+        cur = getattr(self._config, "citation_mode", "hide")
+        for key, i18n_key in (("hide", "cite_hide"), ("dim", "cite_dim"), ("keep", "cite_keep")):
+            act = QAction(self._t(i18n_key), c_menu)
+            act.setCheckable(True)
+            act.setChecked(cur == key)
+            act.triggered.connect(lambda checked, k=key: self._select_citation_mode(k))
+            c_group.addAction(act)
+            c_menu.addAction(act)
+
+    def _open_citation_picker(self) -> None:
+        menu = QMenu(self)
+        menu.setStyleSheet(_menu_qss(self._config.theme, self._font_family))
+        self._populate_citations_menu(menu)
+        menu.exec(self._btn_cite_pill.mapToGlobal(QPoint(0, self._btn_cite_pill.height() + 4)))
+
+    def _select_citation_mode(self, mode: str) -> None:
+        prev_hide = getattr(self._config, "citation_mode", "hide") == "hide"
+        next_hide = mode == "hide"
+        self._config.citation_mode = mode
+        self._config.save()
+        self.settings_changed.emit()
+        self._refresh_bottom_pill()
+        if prev_hide != next_hide and find_citations(self._source_text):
+            self._model_outputs.clear()
+            self._trigger_retranslate()
+        else:
+            self._render_main_text()
+            self.adjust_size_to_content()
+
     def _open_model_picker(self) -> None:
         menu = QMenu(self)
         menu.setStyleSheet(_menu_qss(self._config.theme, self._font_family))
@@ -1532,6 +1697,12 @@ class TranslationPopup(QWidget):
         if txt:
             QGuiApplication.clipboard().setText(txt)
             self.show_toast(self._t("toast_copied_src"))
+
+    def _copy_latex(self) -> None:
+        formulas = extract_latex_formulas(self._translation_text)
+        if formulas:
+            QGuiApplication.clipboard().setText("\n".join(formulas))
+            self.show_toast(self._t("toast_copied_latex"))
 
     def _close_self(self) -> None:
         self._stop_peek()

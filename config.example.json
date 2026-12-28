@@ -24,6 +24,8 @@
   "paragraph_spacing": 11,
   "max_card_width": 560,
   "pangu_spacing": true,
+  "citation_mode": "hide",
+  "render_markdown": true,
   "opacity": 0.96,
   "subtitle_interval_ms": 450,
   "subtitle_font_size": 20,

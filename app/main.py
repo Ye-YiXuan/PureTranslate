@@ -21,6 +21,7 @@ from .i18n import tr
 from .local_bridge import LocalOCRBridgeServer
 from .ocr_engine import LocalOCREngine
 from .popup_window import TranslationPopup
+from .rich_academic import strip_citations
 from .snip_overlay import MultiScreenSnipper
 from .subtitle_tracker import SubtitleOverlayWindow
 from .translator import OllamaTranslator, StreamMetrics
@@ -104,6 +105,7 @@ class ScreenTranslatorController(QObject):
         popup = TranslationPopup(self.config, self._installed_models)
         popup.retranslate_requested.connect(self._on_retranslate_text)
         popup.retranslate_image_requested.connect(self._on_retranslate_image)
+        popup.extract_latex_requested.connect(self._on_extract_latex_image)
         popup.unload_vram_requested.connect(self._on_unload_vram)
         popup.benchmark_requested.connect(self.open_benchmark)
         popup.appearance_requested.connect(self.open_appearance)
@@ -582,12 +584,26 @@ class ScreenTranslatorController(QObject):
     def _on_retranslate_image(self, popup: TranslationPopup) -> None:
         if popup.last_image is None:
             return
-        popup.clear_translation("看图直译中…")
+        popup.clear_translation("视觉公式/图文翻译中…")
         req_id = self._alloc_request(popup)
         vlm_model = self._pick_vlm_model()
+        popup.set_active_model(vlm_model)
         threading.Thread(
             target=self._run_vlm_translate,
-            args=(req_id, popup.last_image, vlm_model),
+            args=(req_id, popup.last_image, vlm_model, False),
+            daemon=True,
+        ).start()
+
+    def _on_extract_latex_image(self, popup: TranslationPopup) -> None:
+        if popup.last_image is None:
+            return
+        popup.clear_translation("正在提取 LaTeX 公式…")
+        req_id = self._alloc_request(popup)
+        vlm_model = self._pick_vlm_model()
+        popup.set_active_model(vlm_model)
+        threading.Thread(
+            target=self._run_vlm_translate,
+            args=(req_id, popup.last_image, vlm_model, True),
             daemon=True,
         ).start()
 
@@ -628,8 +644,13 @@ class ScreenTranslatorController(QObject):
 
     def _run_text_translate(self, req_id: int, text: str, ocr_ms: float) -> None:
         try:
+            effective_text = text
+            if getattr(self.config, "citation_mode", "hide") == "hide":
+                stripped, _hits = strip_citations(text)
+                if stripped:
+                    effective_text = stripped
             for chunk, metrics in self.translator.translate_stream(
-                text=text,
+                text=effective_text,
                 model_id=self.config.default_model,
                 target_lang=self.config.target_lang,
                 cpu_only=self.config.cpu_only,
@@ -648,7 +669,13 @@ class ScreenTranslatorController(QObject):
         except Exception as e:
             self.signals.error.emit(req_id, f"Ollama 翻译失败: {e}")
 
-    def _run_vlm_translate(self, req_id: int, image: Image.Image, vlm_model: str) -> None:
+    def _run_vlm_translate(
+        self,
+        req_id: int,
+        image: Image.Image,
+        vlm_model: str,
+        extract_latex_only: bool = False,
+    ) -> None:
         try:
             for chunk, metrics in self.translator.translate_image_stream(
                 image=image,
@@ -657,6 +684,7 @@ class ScreenTranslatorController(QObject):
                 cpu_only=self.config.cpu_only,
                 keep_alive=self.config.keep_alive,
                 should_cancel=lambda: self._is_stale(req_id),
+                extract_latex_only=extract_latex_only,
             ):
                 if self._is_stale(req_id):
                     return

@@ -12,7 +12,7 @@
       <div class="brand">
         <span class="badge">译</span>
         <div>
-          <div class="title">PureTranslate <small>v0.5.0</small></div>
+          <div class="title">PureTranslate <small>v0.6.0</small></div>
           <div class="sub" id="statusLine">正在检测本机 Ollama…</div>
         </div>
       </div>
@@ -51,6 +51,15 @@
           <option value="en">English</option>
           <option value="ja">日本語</option>
           <option value="ko">한국어</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>文献引用处理</span>
+        <select id="citationSelect">
+          <option value="hide">纯净隐藏（译前剥离防污染）</option>
+          <option value="dim">淡化角标（保留定位）</option>
+          <option value="keep">原样保留</option>
         </select>
       </label>
 
@@ -123,6 +132,10 @@
         <label class="toggle">
           <input type="checkbox" id="chkPangu" checked />
           <span>中英混排自动留白（盘古之白）</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="chkMarkdown" checked />
+          <span>渲染 Markdown 与离线 LaTeX 公式</span>
         </label>
         <button id="btnResetTypo" class="btn subtle" type="button">恢复默认排版</button>
       </div>

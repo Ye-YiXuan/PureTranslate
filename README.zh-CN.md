@@ -5,7 +5,7 @@
 **PureRef 风格的 100% 本地离线翻译套件（Windows 桌面端 + Chrome/Edge 扩展 + Zotero 7–10 插件）**
 零订阅 · 零额度限制 · 零冗余边框
 
-[![Version](https://img.shields.io/badge/version-v0.5.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate/releases)
+[![Version](https://img.shields.io/badge/version-v0.6.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate/releases)
 [![CI](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml/badge.svg)](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--10-38bdf8?style=flat-square)](#)
@@ -49,6 +49,10 @@
 ## 核心特性
 
 - **PureRef 极简无边框卡片**：去掉所有常驻标题栏与冗余表单；窗口紧贴内容自动伸缩（单词可缩至 `140×74`，长段优雅收束在黄金行宽）。
+- **全三端统一的学术精读与视觉公式引擎（桌面端 + 浏览器 + Zotero + 本地网关）**：
+  - **译前智能文献引用去噪（`隐藏引用` / `淡化角标` / `原样保留`）**：三端与网关共用同一套引文识别规则（兼容方括号 `[1, 2–4]`、多作者年份 `(Fabijańska et al., 2017; Poláček et al., 2023)`、PDF.js 拆分音调符、全半角括号与上角标，严格保护统计值/单位/图表编号与 `{v0}` 占位符）。默认 **隐藏引用** 在发往模型前直接剥离引文，彻底杜绝小模型翻译污染。
+  - **100% 离线 Markdown + LaTeX 块级公式排版**：Zotero 与浏览器使用原生 **MathML Core**，Windows 桌面端采用**零新增依赖的纯 Python LaTeX → 2× HiDPI SVG 矢量引擎**，自动将独立长公式居中成块并把编号 `(7)` / `\tag{7}` 浅灰右对齐抽离正文。
+  - **本地 VLM 视觉公式识别（`∑ VLM`）与一键复制 LaTeX**：桌面端截屏（`Alt + Q`）遇到扫描版或复杂二维公式时，点击卡片 **`∑ VLM`** 直接调用本机视觉模型（`qwen3.5:4b` / `gemma4:e4b`）输出带公式的中文译文，或右键 **`提取截图 LaTeX 公式`** / **`复制 LaTeX 公式源码`** 直接粘贴至 Overleaf / Typora。
 - **全三端高度自定义排版与 5 套护眼主题（桌面端 + 浏览器 + Zotero）**：三端均内置实时预览的 **🎨 外观与排版自定义** 面板——支持自由搭配 **中文字体 + 英文/数字字体**（桌面端自动枚举系统全部已装字体，无鸿蒙字体也可自由挑选思源黑体 / 微软雅黑 / 霞鹜文楷 / Inter / Georgia 等，并自带跨平台智能回退），自由调节 **字号、行间距、字间距、段间距、卡片最大宽、透明度与盘古之白开关**，提供 5 套护眼主题（`温润纸白` / `纯白极简` / `护眼米黄` / `PureRef 暗灰` / `深夜纯黑`）。
 - **零挤压原文/原图对照**：
   - 按住 **`Space`** 像 Lightroom 一样原地闪看原图/原文（窗口零跳动）；
@@ -104,7 +108,7 @@ cd PureTranslate
 - 托盘右键或卡片右键点 **`🎨 外观与排版自定义…`** 即可实时定制字体、行距、字距与主题。
 
 ### 2. 安装浏览器扩展（Chrome / Edge / Brave 通用）
-> **免 Git 懒人安装**：可直接从 [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) 下载 `PureTranslate-extension-v0.5.0.zip` 解压加载，无需克隆仓库。
+> **免 Git 懒人安装**：可直接从 [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) 下载 `PureTranslate-extension-v0.6.0.zip` 解压加载，无需克隆仓库。
 
 1. 浏览器地址栏打开 `chrome://extensions/`（Edge 打开 `edge://extensions/`）。
 2. 开启右上角 **「开发者模式」**。
@@ -115,7 +119,7 @@ cd PureTranslate
 ### 3. 安装 Zotero 插件（支持 Zotero 7 / 8 / 9 / 10）
 
 #### 方案一：安装 PureTranslate for Zotero 独立插件（推荐）
-1. 从 [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) 下载 `PureTranslate-zotero-v0.5.6.xpi`（或本地运行 `.venv\Scripts\python.exe scripts\package_zotero.py` 生成）。
+1. 从 [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) 下载 `PureTranslate-zotero-v0.6.0.xpi`（或本地运行 `.venv\Scripts\python.exe scripts\package_zotero.py` 生成）。
 2. 打开 Zotero → **工具（Tools）→ 插件（Plugins）** → 直接把 `.xpi` 拖进插件窗口（或点右上角齿轮 → **Install Plugin From File…**）。
 3. 打开任意 PDF / EPUB，划选段落点击 **`译`** 弹出 PureRef 浮窗（顶部工具栏蓝色 **`译`** 按钮可随时打开设置与 **🎨 外观与排版自定义**）。
 4. **跨页 / 跨栏续接**：先翻译前半段 → 点 **`+ 续接`** → 翻到下一页划选后半段，自动修复断词连字符、合并整句并原地重译。

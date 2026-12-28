@@ -2,6 +2,9 @@
   if (window.__PURETRANSLATE_LOADED__) return;
   window.__PURETRANSLATE_LOADED__ = true;
 
+  const MATHML_NS = 'http://www.w3.org/1998/Math/MathML';
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
   const DEFAULT_SETTINGS = {
     model: 'hy-mt1.5:1.8b',
     targetLang: 'auto',
@@ -16,6 +19,8 @@
     paragraphSpacing: 11,
     maxCardWidth: 540,
     panguSpacing: true,
+    citationMode: 'hide',
+    renderMarkdown: true,
     opacity: 0.96,
     disabledHosts: [],
   };
@@ -70,7 +75,438 @@
       if (!inner.includes('"') && !inner.includes('“')) s = inner;
     }
     s = s.replace(/\n{3,}/g, '\n\n');
-    return settings.panguSpacing === false ? s : panguSpacing(s);
+    return settings.renderMarkdown !== false || settings.panguSpacing === false ? s : panguSpacing(s);
+  }
+
+  // --- Academic Citation Filter + Offline Native MathML + Safe DOM Markdown ---
+  const NON_AUTHOR_PREFIX_RE = /^(?:Fig(?:ure)?|Table|Tab|Eq(?:uation)?|Section|Sec|Chapter|Ch|Appendix|Model|Dataset|Version|Release|Step|Case|Group|Phase|Stage|Sample|Run|Test|Trial|Part|Line|Page|Vol|No|图|表|式|公式|第\d|模型|数据集)\b/i;
+  const NAME_CHAR = "[A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF\\u0300-\\u036F\\u02B0-\\u02FF\\u00A8\\u00B4\\u00B8'\\-\\u2019.]";
+  const NAME_START = '[A-Z\\u00C0-\\u024F\\u1E00-\\u1EFF]';
+  const AUTHOR_YEAR_SEG_RE = new RegExp(
+    "^(?:(?:see|cf\\.?|e\\.g\\.?,?|i\\.e\\.?,?|for\\s+example,?|also|reviewed\\s+in|adapted\\s+from|cited\\s+in|如|见|参见)\\s+)*" +
+      `(?:${NAME_START}${NAME_CHAR}+` +
+      `(?:\\s+(?:van|von|de|del|della|da|di|le|la|du|al|el|bin|st\\.?|der|den|ter|ten)\\s+${NAME_START}${NAME_CHAR}+|\\s+${NAME_START}${NAME_CHAR}+){0,3}` +
+      `(?:\\s*(?:et\\s+al\\.?|(?:&|and|und|et)\\s+${NAME_START}${NAME_CHAR}+(?:\\s+${NAME_START}${NAME_CHAR}+){0,2}))?` +
+      `|[\\u4e00-\\u9fff]{2,4}(?:等|(?:与|和|、)[\\u4e00-\\u9fff]{2,4})?)` +
+      "[,，]?\\s*(?:19|20)\\d{2}[a-z]?(?:\\s*[,，;；]\\s*(?:(?:19|20)\\d{2}[a-z]?|[a-z]|pp?\\.?\\s*\\d+(?:\\s*[-–—]\\s*\\d+)?))*$"
+  );
+
+  function findCitations(text) {
+    const s = String(text || '');
+    if (!s) return [];
+    const hits = [];
+    const addHit = (start, end, raw, kind) => {
+      if (end <= start) return;
+      for (const h of hits) if (start < h.end && end > h.start) return;
+      hits.push({ start, end, raw, kind });
+    };
+    let m;
+    const bracketRe = /[\[【［]([1-9]\d{0,2}(?:\s*[-–—]\s*[1-9]\d{0,2})?(?:\s*[,，;；]\s*[1-9]\d{0,2}(?:\s*[-–—]\s*[1-9]\d{0,2})?)*)[\]】］]/g;
+    while ((m = bracketRe.exec(s)) !== null) {
+      if (m.index > 0 && /(?:^|[^A-Za-z])[A-Za-z]{1,2}$/.test(s.slice(Math.max(0, m.index - 4), m.index))) continue;
+      addHit(m.index, m.index + m[0].length, m[0], 'bracket');
+    }
+    const parenRe = /[(（]([^()（）]{4,900})[)）]/g;
+    while ((m = parenRe.exec(s)) !== null) {
+      const inner = m[1].trim();
+      if (!/(?:19|20)\d{2}/.test(inner)) continue;
+      const parts = inner.split(/\s*[;；]\s*/).filter(Boolean);
+      if (parts.length && parts.every((pt) => {
+        const norm = pt.replace(/[\u02C7\u02CA\u02CB\u02C6\u02DC\u00B4\u00A8\u00B8]/g, '').replace(/\s+/g, ' ').trim();
+        return norm && !NON_AUTHOR_PREFIX_RE.test(norm) && AUTHOR_YEAR_SEG_RE.test(norm);
+      })) {
+        addHit(m.index, m.index + m[0].length, m[0], 'author-year');
+      }
+    }
+    const uniSupRe = /([.,;:!?。，；：！？)）]|(?<![A-Za-z0-9])[A-Za-z]{4,}|[\u4e00-\u9fff])([¹²³⁴⁵⁶⁷⁸⁹][⁰¹²³⁴⁵⁶⁷⁸⁹,，⁻–-]*)(?![A-Za-z0-9⁰¹²³⁴⁵⁶⁷⁸⁹])/g;
+    while ((m = uniSupRe.exec(s)) !== null) {
+      addHit(m.index + m[1].length, m.index + m[0].length, m[2], 'superscript');
+    }
+    hits.sort((a, b) => a.start - b.start);
+    return hits;
+  }
+
+  function extractLatexFormulas(text) {
+    const scan = String(text || '').replace(/```[\s\S]*?```/g, '');
+    const out = [];
+    const re = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\((.+?)\\\)|\$(?!\s)((?:\\.|[^$\n])+?)(?<!\s)\$/g;
+    let m;
+    while ((m = re.exec(scan)) !== null) {
+      const raw = (m[1] || m[2] || m[3] || m[4] || '').trim();
+      if (!raw) continue;
+      if (m[4] && (/^\d[\d,.]*\s+(?:to|and|or|-|–|—|至|到)\s+\d/i.test(raw) || /^\d[\d,.]*\s+[A-Za-z]{2,}/.test(raw))) continue;
+      out.push(m[1] || m[2] ? `$$${raw}$$` : `$${raw}$`);
+    }
+    return out;
+  }
+
+  const LATEX_SYM = {
+    alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ϵ', varepsilon: 'ε', zeta: 'ζ', eta: 'η',
+    theta: 'θ', vartheta: 'ϑ', iota: 'ι', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π',
+    rho: 'ρ', sigma: 'σ', tau: 'τ', upsilon: 'υ', phi: 'ϕ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
+    Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω',
+    times: '×', cdot: '·', pm: '±', mp: '∓', div: '÷', circ: '∘', oplus: '⊕', otimes: '⊗',
+    leq: '≤', le: '≤', geq: '≥', ge: '≥', neq: '≠', ne: '≠', approx: '≈', equiv: '≡', sim: '∼', propto: '∝',
+    in: '∈', notin: '∉', subset: '⊂', subseteq: '⊆', cup: '∪', cap: '∩', emptyset: '∅',
+    forall: '∀', exists: '∃', neg: '¬', land: '∧', lor: '∨',
+    to: '→', rightarrow: '→', leftarrow: '←', leftrightarrow: '↔', Rightarrow: '⇒', Leftarrow: '⇐', Leftrightarrow: '⇔', implies: '⇒', iff: '⇔',
+    infty: '∞', partial: '∂', nabla: '∇', prime: '′', degree: '°', ldots: '…', cdots: '⋯', dots: '…',
+    sum: '∑', prod: '∏', int: '∫', iint: '∬', oint: '∮', bigcup: '⋃', bigcap: '⋂',
+    langle: '⟨', rangle: '⟩', mid: '|', Vert: '‖', '|': '‖', '{': '{', '}': '}', '%': '%', '&': '&', '_': '_',
+    ',': '\u2009', ';': '\u2005', ':': '\u2005', '!': '', ' ': '\u00A0', quad: '\u2001', qquad: '\u2001\u2001',
+  };
+  const LATEX_FN = new Set(['sin','cos','tan','log','ln','exp','lim','max','min','sup','inf','arg','argmin','argmax','det','Pr','softmax','tanh','Re','Im','tr']);
+  const BIG_OPS = new Set(['∑','∏','⋃','⋂','lim','max','min','sup','inf','argmax','argmin']);
+  const ACCENTS = { hat: '^', widehat: '^', bar: '¯', overline: '¯', tilde: '~', widetilde: '~', vec: '→', dot: '˙', ddot: '¨' };
+  const BB_MAP = { C: 'ℂ', E: '𝔼', N: 'ℕ', P: 'ℙ', Q: 'ℚ', R: 'ℝ', Z: 'ℤ' };
+
+  function latexToMathML(rawLatex, displayMode = false) {
+    const mk = (tag, txt, attrs) => {
+      const n = document.createElementNS(MATHML_NS, tag);
+      if (txt !== undefined && txt !== null) n.textContent = txt;
+      if (attrs) for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      return n;
+    };
+    const mathEl = mk('math', null, displayMode ? { display: 'block' } : null);
+    try {
+      const src = String(rawLatex || '').trim();
+      const toks = [];
+      for (let i = 0; i < src.length; ) {
+        const ch = src[i];
+        if (/\s/.test(ch)) { i++; continue; }
+        if (ch === '\\') {
+          if (src[i + 1] === '\\') { toks.push({ t: 'rowsep', v: '\\\\' }); i += 2; continue; }
+          let j = i + 1;
+          if (j < src.length && /[A-Za-z]/.test(src[j])) {
+            while (j < src.length && /[A-Za-z]/.test(src[j])) j++;
+            toks.push({ t: 'cmd', v: src.slice(i + 1, j) }); i = j;
+          } else if (j < src.length) {
+            toks.push({ t: 'cmd', v: src[j] }); i = j + 1;
+          } else i++;
+          continue;
+        }
+        if ('{}_^&'.includes(ch)) { toks.push({ t: ch, v: ch }); i++; continue; }
+        if (/[0-9]/.test(ch)) { let j = i; while (j < src.length && /[0-9.]/.test(src[j])) j++; toks.push({ t: 'num', v: src.slice(i, j) }); i = j; continue; }
+        if (/[A-Za-z]/.test(ch)) { toks.push({ t: 'id', v: ch }); i++; continue; }
+        toks.push({ t: 'op', v: ch }); i++;
+      }
+      let pos = 0;
+      const peek = () => toks[pos] || null;
+      const next = () => toks[pos++] || null;
+      const readRaw = () => {
+        const tok = peek();
+        if (!tok) return '';
+        if (tok.t === '{') {
+          next();
+          let d = 1; const parts = [];
+          while (pos < toks.length && d > 0) {
+            const c = next();
+            if (c.t === '{') d++;
+            else if (c.t === '}') { if (--d === 0) break; }
+            else parts.push(c.t === 'cmd' ? (LATEX_SYM[c.v] || c.v) : c.v);
+          }
+          return parts.join('');
+        }
+        next();
+        return tok.v;
+      };
+      const parseAtom = () => {
+        const tok = peek();
+        if (!tok) return mk('mrow');
+        if (tok.t === '{') {
+          next();
+          const arr = parseSeq('}');
+          if (peek()?.t === '}') next();
+          if (arr.length === 1) return arr[0];
+          const r = mk('mrow'); arr.forEach((x) => r.appendChild(x)); return r;
+        }
+        if (tok.t === 'num') { next(); return mk('mn', tok.v); }
+        if (tok.t === 'id') { next(); return mk('mi', tok.v); }
+        if (tok.t === 'op') { next(); return mk('mo', tok.v); }
+        if (tok.t === 'cmd') {
+          next(); const cmd = tok.v;
+          if (cmd === 'frac' || cmd === 'dfrac' || cmd === 'tfrac') {
+            const el = mk('mfrac'); el.appendChild(parseAtom()); el.appendChild(parseAtom()); return el;
+          }
+          if (cmd === 'sqrt') {
+            let rootIdx = null;
+            if (peek()?.t === 'op' && peek().v === '[') {
+              next(); const idxArr = [];
+              while (peek() && !(peek().t === 'op' && peek().v === ']')) idxArr.push(parseItem());
+              if (peek()?.v === ']') next();
+              rootIdx = idxArr.length === 1 ? idxArr[0] : (() => { const r = mk('mrow'); idxArr.forEach((x) => r.appendChild(x)); return r; })();
+            }
+            const body = parseAtom();
+            if (rootIdx) { const el = mk('mroot'); el.appendChild(body); el.appendChild(rootIdx); return el; }
+            const el = mk('msqrt'); el.appendChild(body); return el;
+          }
+          if (cmd === 'text' || cmd === 'textrm' || cmd === 'mbox' || cmd === 'operatorname') {
+            return mk(cmd === 'operatorname' ? 'mi' : 'mtext', readRaw(), cmd === 'operatorname' ? { mathvariant: 'normal' } : null);
+          }
+          if (['mathrm','mathbf','boldsymbol','bm','mathit','mathcal'].includes(cmd)) {
+            const inner = parseAtom();
+            inner.setAttribute('mathvariant', cmd === 'mathrm' ? 'normal' : cmd === 'mathbf' ? 'bold' : cmd === 'mathcal' ? 'script' : 'bold-italic');
+            return inner;
+          }
+          if (cmd === 'mathbb') {
+            return mk('mi', readRaw().split('').map((c) => BB_MAP[c] || c).join(''), { mathvariant: 'normal' });
+          }
+          if (ACCENTS[cmd]) {
+            const ov = mk('mover', null, { accent: 'true' }); ov.appendChild(parseAtom()); ov.appendChild(mk('mo', ACCENTS[cmd])); return ov;
+          }
+          if (cmd === 'left') {
+            const ot = next(); const os = ot ? (ot.t === 'cmd' ? (LATEX_SYM[ot.v] || ot.v) : ot.v) : '(';
+            const inner = parseSeq('right'); let cs = ')';
+            if (peek()?.t === 'cmd' && peek().v === 'right') { next(); const ct = next(); if (ct) cs = ct.t === 'cmd' ? (LATEX_SYM[ct.v] || ct.v) : ct.v; }
+            const r = mk('mrow');
+            if (os !== '.') r.appendChild(mk('mo', os, { stretchy: 'true' }));
+            inner.forEach((x) => r.appendChild(x));
+            if (cs !== '.') r.appendChild(mk('mo', cs, { stretchy: 'true' }));
+            return r;
+          }
+          if (cmd === 'begin') {
+            const env = readRaw();
+            const tbl = mk('mtable'); let tr = mk('mtr'); let td = mk('mtd');
+            while (pos < toks.length) {
+              const p = peek();
+              if (p.t === 'cmd' && p.v === 'end') { next(); readRaw(); break; }
+              if (p.t === 'rowsep') { next(); tr.appendChild(td); tbl.appendChild(tr); tr = mk('mtr'); td = mk('mtd'); continue; }
+              if (p.t === '&') { next(); tr.appendChild(td); td = mk('mtd'); continue; }
+              td.appendChild(parseItem());
+            }
+            tr.appendChild(td); tbl.appendChild(tr);
+            const f = { pmatrix: ['(',')'], bmatrix: ['[',']'], Bmatrix: ['{','}'], vmatrix: ['|','|'], cases: ['{',''] }[env];
+            if (!f) return tbl;
+            const r = mk('mrow');
+            if (f[0]) r.appendChild(mk('mo', f[0], { stretchy: 'true' }));
+            r.appendChild(tbl);
+            if (f[1]) r.appendChild(mk('mo', f[1], { stretchy: 'true' }));
+            return r;
+          }
+          if (['displaystyle','textstyle','limits','nolimits'].includes(cmd)) return mk('mrow');
+          if (LATEX_FN.has(cmd)) return mk('mi', cmd, { mathvariant: 'normal' });
+          if (Object.prototype.hasOwnProperty.call(LATEX_SYM, cmd)) {
+            const sym = LATEX_SYM[cmd];
+            return mk(/^[α-ωΑ-Ωϵϑϕ]$/.test(sym) ? 'mi' : 'mo', sym);
+          }
+          return mk('mi', cmd);
+        }
+        next(); return mk('mo', tok.v);
+      };
+      const parseItem = () => {
+        let base = parseAtom(); let sub = null; let sup = null;
+        while (peek() && (peek().t === '_' || peek().t === '^')) {
+          const k = next().t; const a = parseAtom();
+          if (k === '_') sub = a; else sup = a;
+        }
+        if (sub || sup) {
+          const uo = displayMode && BIG_OPS.has((base.textContent || '').trim());
+          const el = mk(sub && sup ? (uo ? 'munderover' : 'msubsup') : sub ? (uo ? 'munder' : 'msub') : (uo ? 'mover' : 'msup'));
+          el.appendChild(base); if (sub) el.appendChild(sub); if (sup) el.appendChild(sup);
+          base = el;
+        }
+        return base;
+      };
+      const parseSeq = (stop) => {
+        const out = [];
+        while (pos < toks.length) {
+          const p = peek();
+          if (stop === '}' && p.t === '}') break;
+          if (stop === 'right' && p.t === 'cmd' && p.v === 'right') break;
+          if (p.t === 'cmd' && p.v === 'end') break;
+          if (p.t === 'rowsep' || p.t === '&') break;
+          out.push(parseItem());
+        }
+        return out;
+      };
+      parseSeq(null).forEach((n) => mathEl.appendChild(n));
+    } catch {
+      mathEl.appendChild(mk('mtext', String(rawLatex || '')));
+    }
+    return mathEl;
+  }
+
+  function appendProseWithCitations(parent, rawText) {
+    if (!rawText) return;
+    const mode = settings.citationMode || 'hide';
+    const fmt = (s) => (settings.panguSpacing === false ? s : panguSpacing(s));
+    if (mode === 'keep') { parent.appendChild(document.createTextNode(fmt(rawText))); return; }
+    const hits = findCitations(rawText);
+    if (!hits.length) { parent.appendChild(document.createTextNode(fmt(rawText))); return; }
+    let pos = 0;
+    for (const h of hits) {
+      let before = rawText.slice(pos, h.start);
+      if (mode === 'hide') {
+        if (/[.,;:!?。，；：！？)）]/.test(rawText[h.end] || '')) before = before.replace(/[ \t]+$/, '');
+        if (before) parent.appendChild(document.createTextNode(fmt(before)));
+      } else {
+        if (before) parent.appendChild(document.createTextNode(fmt(before)));
+        const sup = document.createElement('sup');
+        sup.className = 'pr-cite';
+        sup.title = `参考文献引用: ${h.raw}`;
+        sup.textContent = h.raw.length > 18 ? `${h.raw.slice(0, 16)}…)` : h.raw;
+        parent.appendChild(sup);
+      }
+      pos = h.end;
+    }
+    const tail = rawText.slice(pos);
+    if (tail) parent.appendChild(document.createTextNode(fmt(tail)));
+  }
+
+  function renderInlineRich(parent, text) {
+    const s = String(text || '');
+    const re = /(`[^`\n]+`)|(\\\((.+?)\\\))|(\$(?!\s)(?:\\.|[^$\n])+?(?<!\s)\$)|(\*\*\*([^*\n]+?)\*\*\*)|(\*\*([^*\n]+?)\*\*)|(__([^_\n]+?)__)|(\*([^*\n]+?)\*)|(~~([^~\n]+?)~~)/g;
+    let last = 0; let m;
+    while ((m = re.exec(s)) !== null) {
+      if (m[4]) {
+        const im = m[4].slice(1, -1);
+        if (/^\d[\d,.]*\s+(?:to|and|or|-|–|—|至|到)\s+\d/i.test(im) || /^\d[\d,.]*\s+[A-Za-z]{2,}/.test(im)) continue;
+      }
+      if (m.index > last) appendProseWithCitations(parent, s.slice(last, m.index));
+      if (m[1]) {
+        const c = document.createElement('code'); c.className = 'pr-inline-code'; c.textContent = m[1].slice(1, -1); parent.appendChild(c);
+      } else if (m[2] || m[4]) {
+        const sp = document.createElement('span'); sp.className = 'pr-math-inline';
+        sp.appendChild(latexToMathML(m[2] ? m[3] : m[4].slice(1, -1), false));
+        parent.appendChild(sp);
+      } else if (m[5]) {
+        const st = document.createElement('strong'); const em = document.createElement('em');
+        renderInlineRich(em, m[6]); st.appendChild(em); parent.appendChild(st);
+      } else if (m[7] || m[9]) {
+        const st = document.createElement('strong'); renderInlineRich(st, m[8] || m[10]); parent.appendChild(st);
+      } else if (m[11]) {
+        const em = document.createElement('em'); renderInlineRich(em, m[12]); parent.appendChild(em);
+      } else if (m[13]) {
+        const del = document.createElement('del'); renderInlineRich(del, m[14]); parent.appendChild(del);
+      }
+      last = re.lastIndex;
+    }
+    if (last < s.length) appendProseWithCitations(parent, s.slice(last));
+  }
+
+  function normalizeDisplayMath(raw) {
+    let text = String(raw || '').replace(/\r\n?/g, '\n');
+    text = text.replace(
+      /([^\n]*?)\s*(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])\s*(?:[,，.。;；]?\s*[(（](\d{1,3}(?:\.\d{1,2})?[a-z]?)[)）])?\s*([,，.。;；]?)/g,
+      (_, before, d1, d2, eqNum) => {
+        const expr = (d1 || d2 || '').trim();
+        const tag = eqNum ? ` \\tag{${eqNum}}` : '';
+        return `${before.trim() ? before.trim() + '\n' : ''}$$${expr}${tag}$$\n`;
+      }
+    );
+    const out = [];
+    for (const line of text.split('\n')) {
+      const tr = line.trim();
+      if (!tr || tr.startsWith('```') || tr.startsWith('$$')) { out.push(line); continue; }
+      const re = /\$(?!\s)((?:\\.|[^$\n])+?)(?<!\s)\$\s*(?:[,，]?\s*[(（](\d{1,3}(?:\.\d{1,2})?[a-z]?)[)）])?/g;
+      let m; let cur = 0; let hit = false; const pieces = [];
+      while ((m = re.exec(tr)) !== null) {
+        const inner = m[1].trim();
+        const heavy = /\\begin\{/.test(inner) || (/=|\\leq|\\geq|\\approx|\\equiv/.test(inner) && (/\\(?:d?frac|sum|prod|int|sqrt|lim)/.test(inner) || inner.length >= 24));
+        if (!heavy) continue;
+        hit = true;
+        if (tr.slice(cur, m.index).trim()) pieces.push(tr.slice(cur, m.index).trim());
+        pieces.push(`$$${inner}${m[2] ? ` \\tag{${m[2]}}` : ''}$$`);
+        cur = re.lastIndex;
+      }
+      if (!hit) out.push(line);
+      else {
+        const after = tr.slice(cur).trim().replace(/^[,，.。;；]+\s*/, '');
+        if (after && !/^[,，.。;；]+$/.test(after)) pieces.push(after);
+        out.push(...pieces);
+      }
+    }
+    return out.join('\n');
+  }
+
+  function renderRichMarkdown(container, text) {
+    container.textContent = '';
+    const raw = normalizeDisplayMath(text);
+    const lines = raw.split('\n');
+    const blocks = [];
+    for (let i = 0; i < lines.length; ) {
+      const tr = lines[i].trim();
+      if (!tr) { i++; continue; }
+      if (/^[.。,，;；:：]+$/.test(tr) && blocks.length && blocks[blocks.length - 1].type === 'math') { i++; continue; }
+      if (tr.startsWith('```')) {
+        const cl = []; i++;
+        while (i < lines.length && !lines[i].trim().startsWith('```')) cl.push(lines[i++]);
+        if (i < lines.length) i++;
+        blocks.push({ type: 'code', text: cl.join('\n') }); continue;
+      }
+      if (tr.startsWith('$$') || tr.startsWith('\\[')) {
+        const close = tr.startsWith('\\[') ? '\\]' : '$$';
+        let rawM = ''; let extraTag = '';
+        if (tr.length > 4 && tr.includes(close, 2)) {
+          const ei = tr.indexOf(close, 2);
+          rawM = tr.slice(2, ei).trim();
+          const tm = tr.slice(ei + 2).trim().match(/^[,，.。]?\s*[(（](\d{1,3}(?:\.\d{1,2})?[a-z]?)[)）]/);
+          if (tm) extraTag = tm[1];
+          i++;
+        } else {
+          const ml = [tr.slice(2)]; i++;
+          while (i < lines.length) {
+            const ci = lines[i].indexOf(close);
+            if (ci >= 0) { ml.push(lines[i].slice(0, ci)); i++; break; }
+            ml.push(lines[i++]);
+          }
+          rawM = ml.join('\n').trim();
+        }
+        const tagM = rawM.match(/\\tag\*?\{([^{}]+)\}\s*$/);
+        const tag = tagM ? tagM[1].trim() : extraTag;
+        const expr = (tagM ? rawM.slice(0, tagM.index) : rawM).replace(/(?:\\qquad|\\quad|\\,|\\;|\\:|\\ )+$/g, '').trim();
+        blocks.push({ type: 'math', text: expr, tag }); continue;
+      }
+      const hm = tr.match(/^(#{1,4})\s+(.+)$/);
+      if (hm) { blocks.push({ type: 'h', level: Math.min(3, hm[1].length), text: hm[2].trim() }); i++; continue; }
+      if (tr.startsWith('> ')) {
+        const ql = []; while (i < lines.length && lines[i].trim().startsWith('>')) ql.push(lines[i++].trim().replace(/^>\s?/, ''));
+        blocks.push({ type: 'quote', text: ql.join(' ') }); continue;
+      }
+      if (/^[-*•]\s+/.test(tr)) {
+        const items = []; while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) items.push(lines[i++].trim().replace(/^[-*•]\s+/, ''));
+        blocks.push({ type: 'ul', items }); continue;
+      }
+      if (/^\d+[.)]\s+/.test(tr)) {
+        const items = []; while (i < lines.length && /^\d+[.)]\s+/.test(lines[i].trim())) items.push(lines[i++].trim().replace(/^\d+[.)]\s+/, ''));
+        blocks.push({ type: 'ol', items }); continue;
+      }
+      let pt = tr;
+      if (blocks.length && blocks[blocks.length - 1].type === 'math') {
+        pt = pt.replace(/^[,，]\s*/, '');
+        const pm = blocks[blocks.length - 1];
+        if (!pm.tag) {
+          const em = pt.match(/\s*[(（](\d{1,3}(?:\.\d{1,2})?[a-z]?)[)）]\s*([.。]?)/);
+          if (em && em.index < 64) {
+            pm.tag = em[1];
+            pt = (pt.slice(0, em.index).trimEnd() + (em[2] || '') + pt.slice(em.index + em[0].length)).trim();
+          }
+        }
+      }
+      if (pt && !/^[.。,，;；]+$/.test(pt)) blocks.push({ type: 'p', text: pt });
+      i++;
+    }
+    for (const b of blocks) {
+      if (b.type === 'code') {
+        const pre = document.createElement('pre'); pre.className = 'pr-code-block';
+        const c = document.createElement('code'); c.textContent = b.text; pre.appendChild(c); container.appendChild(pre);
+      } else if (b.type === 'math') {
+        const w = document.createElement('div'); w.className = b.tag ? 'pr-math-block has-tag' : 'pr-math-block';
+        const ex = document.createElement('div'); ex.className = 'pr-math-expr'; ex.appendChild(latexToMathML(b.text, true)); w.appendChild(ex);
+        if (b.tag) { const tg = document.createElement('span'); tg.className = 'pr-math-tag'; tg.textContent = `(${b.tag})`; w.appendChild(tg); }
+        container.appendChild(w);
+      } else if (b.type === 'h') {
+        const h = document.createElement('div'); h.className = `pr-h pr-h${b.level}`; renderInlineRich(h, b.text); container.appendChild(h);
+      } else if (b.type === 'quote') {
+        const q = document.createElement('blockquote'); q.className = 'pr-quote'; renderInlineRich(q, b.text); container.appendChild(q);
+      } else if (b.type === 'ul' || b.type === 'ol') {
+        const l = document.createElement(b.type); l.className = 'pr-list';
+        for (const it of b.items) { const li = document.createElement('li'); renderInlineRich(li, it); l.appendChild(li); }
+        container.appendChild(l);
+      } else {
+        const p = document.createElement('p'); renderInlineRich(p, b.text); container.appendChild(p);
+      }
+    }
   }
 
   function isPredominantlyChinese(text) {
@@ -190,7 +626,7 @@
       .pr-card.split .pr-side { display: block; }
 
       .pr-card-body {
-        padding: 15px 20px;
+        padding: 28px 20px 14px 20px;
         font-size: ${fs}px;
         line-height: ${lh};
         letter-spacing: ${ls}px;
@@ -198,20 +634,73 @@
         max-width: ${maxW}px;
         max-height: 440px;
         overflow-y: auto;
-        cursor: grab;
+        cursor: default;
       }
+      .pr-card.free-drag .pr-card-body { cursor: grab; }
+      .pr-card.free-drag .pr-card-body:active { cursor: grabbing; }
       .pr-card-body.compact {
         padding: 10px 15px;
         line-height: ${Math.min(lh, 1.55)};
       }
-      .pr-card-body:active { cursor: grabbing; }
       .pr-card-body.muted { color: ${pal.muted}; }
-      .pr-card-body p {
-        margin: 0 0 ${pgap}px 0;
+      .pr-card-body p { margin: 0 0 ${pgap}px 0; }
+      .pr-card-body p:last-child { margin-bottom: 0; }
+      .pr-h { font-weight: 650; line-height: 1.4; margin: 0 0 ${Math.max(4, Math.round(pgap * 0.6))}px 0; }
+      .pr-h1 { font-size: 1.15em; }
+      .pr-h2 { font-size: 1.07em; }
+      .pr-h3 { font-size: 1.02em; }
+      .pr-list { margin: 0 0 ${pgap}px 0; padding-left: 1.35em; }
+      .pr-list li { margin-bottom: 3px; }
+      .pr-quote {
+        margin: 0 0 ${pgap}px 0; padding: 4px 10px;
+        border-left: 3px solid ${dark ? 'rgba(56,189,248,0.5)' : 'rgba(2,132,199,0.45)'};
+        background: ${dark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.03)'};
+        border-radius: 0 6px 6px 0;
       }
-      .pr-card-body p:last-child {
-        margin-bottom: 0;
+      .pr-inline-code {
+        font-family: 'Cascadia Code','Consolas',monospace; font-size: 0.88em;
+        padding: 1px 5px; border-radius: 4px;
+        background: ${dark ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.065)'};
       }
+      .pr-code-block {
+        margin: 0 0 ${pgap}px 0; padding: 8px 10px; border-radius: 7px;
+        background: ${dark ? 'rgba(0,0,0,0.32)' : 'rgba(15,23,42,0.055)'};
+        font-family: 'Cascadia Code','Consolas',monospace; font-size: 0.86em;
+        overflow-x: auto; white-space: pre;
+      }
+      .pr-cite {
+        display: inline-block; margin: 0 1px; padding: 0 4px; font-size: 0.72em;
+        vertical-align: super; border-radius: 4px; opacity: 0.62; cursor: help;
+        color: ${dark ? '#94a3b8' : '#64748b'};
+        background: ${dark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.055)'};
+      }
+      .pr-cite:hover { opacity: 1; color: ${dark ? '#7dd3fc' : '#0284c7'}; }
+      .pr-math-inline { display: inline; margin: 0 1px; }
+      .pr-math-block {
+        display: flex; align-items: center; justify-content: center; gap: 10px;
+        margin: 5px 0 ${pgap}px 0; padding: 7px 10px; border-radius: 7px;
+        background: ${dark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.028)'};
+        overflow-x: auto;
+      }
+      .pr-math-block.has-tag { justify-content: space-between; }
+      .pr-math-expr { flex: 1 1 auto; text-align: center; white-space: nowrap; overflow-x: auto; }
+      .pr-math-tag { flex: 0 0 auto; font-size: 0.82em; color: ${pal.muted}; padding-left: 8px; }
+      .pr-pin-btn {
+        position: absolute; top: 6px; left: 7px; width: 22px; height: 22px; padding: 0;
+        display: flex; align-items: center; justify-content: center;
+        border-radius: 6px; border: 1px solid ${dark ? 'rgba(255,255,255,0.11)' : 'rgba(15,23,42,0.09)'};
+        background: ${dark ? 'rgba(44,46,51,0.92)' : 'rgba(255,255,255,0.94)'};
+        color: ${dark ? '#9ca3af' : '#6b7280'}; cursor: pointer; opacity: 0.72;
+        transition: opacity 0.14s ease, color 0.14s ease, background 0.14s ease;
+      }
+      .pr-pin-btn svg { width: 12px; height: 12px; transform: rotate(36deg); transition: transform 0.18s ease; }
+      .pr-card:hover .pr-pin-btn, .pr-pin-btn.pinned { opacity: 1; }
+      .pr-pin-btn.pinned {
+        color: ${dark ? '#38bdf8' : '#0284c7'};
+        background: ${dark ? 'rgba(56,189,248,0.18)' : 'rgba(2,132,199,0.12)'};
+        border-color: ${dark ? 'rgba(56,189,248,0.4)' : 'rgba(2,132,199,0.34)'};
+      }
+      .pr-pin-btn.pinned svg { transform: rotate(0deg); }
       .pr-card-body::-webkit-scrollbar, .pr-side::-webkit-scrollbar { width: 5px; }
       .pr-card-body::-webkit-scrollbar-thumb, .pr-side::-webkit-scrollbar-thumb {
         background: ${dark ? 'rgba(255,255,255,0.20)' : 'rgba(15,23,42,0.16)'};
@@ -416,19 +905,25 @@
 
   function setEditorialContent(container, text, muted) {
     container.classList.toggle('muted', Boolean(muted));
-    const display = muted ? text : panguSpacing(text);
-    const compact = display.length <= 24 && !display.includes('\n');
+    const raw = String(text || '');
+    const compact = raw.length <= 24 && !raw.includes('\n') && !raw.includes('$');
     container.classList.toggle('compact', compact);
 
+    if (!muted && settings.renderMarkdown !== false) {
+      renderRichMarkdown(container, raw);
+      return;
+    }
     container.textContent = '';
-    const paras = display.split(/\n+/).filter((p) => p.trim().length > 0);
+    const paras = raw.split(/\n+/).filter((p) => p.trim().length > 0);
     if (paras.length <= 1) {
-      container.textContent = display;
+      if (muted) container.textContent = raw;
+      else appendProseWithCitations(container, raw);
       return;
     }
     for (const p of paras) {
       const el = document.createElement('p');
-      el.textContent = p.trim();
+      if (muted) el.textContent = p.trim();
+      else appendProseWithCitations(el, p.trim());
       container.appendChild(el);
     }
   }
@@ -494,6 +989,32 @@
     body.className = 'pr-card-body muted compact';
     body.textContent = imageBase64 ? '识别中…' : '翻译中…';
     card.appendChild(body);
+
+    // Top-left pushpin lock (Blue = pinned/locked against accidental drag; Grey = free drag)
+    let isPinned = false; // Default free drag on web; click pin to lock blue when scrolling wide formulas
+    const btnPin = document.createElement('button');
+    btnPin.className = 'pr-pin-btn';
+    btnPin.type = 'button';
+    const pinSvg = document.createElementNS(SVG_NS, 'svg');
+    pinSvg.setAttribute('viewBox', '0 0 24 24');
+    pinSvg.setAttribute('fill', 'currentColor');
+    const pinPath = document.createElementNS(SVG_NS, 'path');
+    pinPath.setAttribute('d', 'M16 3a1 1 0 0 1 .7.29l4 4a1 1 0 0 1-.29 1.63l-2.36.94-3.36 3.36.7 3.5a1 1 0 0 1-1.69.9L10.5 14.4l-5.3 5.3a1 1 0 0 1-1.4-1.4l5.3-5.3-3.22-3.22a1 1 0 0 1 .9-1.69l3.5.7 3.36-3.36.94-2.36A1 1 0 0 1 16 3z');
+    pinSvg.appendChild(pinPath);
+    btnPin.appendChild(pinSvg);
+    const syncPinUi = () => {
+      btnPin.classList.toggle('pinned', isPinned);
+      card.classList.toggle('free-drag', !isPinned);
+      btnPin.title = isPinned ? '已固定锁定（防滑动公式误拖）· 点击切灰解锁拖动' : '自由拖动中（灰色）· 点击变蓝锁定位置';
+    };
+    syncPinUi();
+    btnPin.addEventListener('click', (e) => {
+      e.stopPropagation();
+      isPinned = !isPinned;
+      syncPinUi();
+      showToast(isPinned ? '📌 已锁定位置' : '已解锁自由拖动');
+    });
+    card.appendChild(btnPin);
 
     const pill = document.createElement('div');
     pill.className = 'pr-hover-pill';
@@ -630,8 +1151,8 @@
 
       const payload =
         currentImage && !currentSource
-          ? { type: 'TRANSLATE_IMAGE', imageBase64: currentImage }
-          : { type: 'TRANSLATE_TEXT', text: currentSource };
+          ? { type: 'TRANSLATE_IMAGE', imageBase64: currentImage, citationMode: settings.citationMode || 'hide' }
+          : { type: 'TRANSLATE_TEXT', text: currentSource, citationMode: settings.citationMode || 'hide' };
 
       if (overrideModel) payload.model = overrideModel;
       if (overrideLang) payload.targetLang = overrideLang;
@@ -665,7 +1186,12 @@
         destroyCard();
         return;
       }
-      if (e.button !== 0) return;
+      if (e.button !== 0 || isPinned) return;
+      const scrollBox = e.target?.closest?.('.pr-math-expr, .pr-math-block, .pr-code-block');
+      if (scrollBox && scrollBox.scrollWidth > scrollBox.clientWidth) {
+        const sbr = scrollBox.getBoundingClientRect();
+        if (e.clientY >= sbr.bottom - 14) return;
+      }
       dragging = true;
       moved = false;
       startX = e.clientX;
@@ -720,12 +1246,34 @@
       { passive: false }
     );
 
+    async function copyLatex() {
+      const list = extractLatexFormulas(currentTranslation);
+      if (!list.length) return;
+      try {
+        await navigator.clipboard.writeText(list.join('\n'));
+        showToast('✓ 已复制 LaTeX 源码');
+      } catch {
+        showToast('复制失败');
+      }
+    }
+
     card.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       e.stopPropagation();
       openCardMenu(e.clientX, e.clientY, {
         statusSummary,
         copyTranslation,
+        hasLatex: extractLatexFormulas(currentTranslation).length > 0,
+        copyLatex,
+        isPinned,
+        togglePin: () => {
+          isPinned = !isPinned;
+          syncPinUi();
+          showToast(isPinned ? '📌 已锁定位置' : '已解锁自由拖动');
+        },
+        rerender: () => {
+          if (currentTranslation) setEditorialContent(body, currentTranslation, false);
+        },
         toggleCompare: toggleSplitCompare,
         isSplit: card.classList.contains('split'),
         retranslate: (m, l) => runStream(m, l),
@@ -788,7 +1336,34 @@
 
     addSep();
     addItem('复制译文', '双击', api.copyTranslation);
+    if (api.hasLatex) addItem('复制 LaTeX 公式源码', '', api.copyLatex);
+    addItem(api.isPinned ? '解锁自由拖动（灰图钉）' : '图钉锁定防误拖（蓝图钉）', '', api.togglePin);
     addItem(api.isSplit ? '收起左右对照' : '并排对照原文', '', api.toggleCompare);
+    addSep();
+
+    for (const [ck, cl] of [
+      ['hide', '引用：纯净隐藏（译前剥离）'],
+      ['dim', '引用：淡化角标'],
+      ['keep', '引用：原样保留'],
+    ]) {
+      const active = (settings.citationMode || 'hide') === ck;
+      addItem(`${active ? '● ' : '○ '}${cl}`, '', async () => {
+        const prevHide = (settings.citationMode || 'hide') === 'hide';
+        settings.citationMode = ck;
+        await chrome.runtime.sendMessage({ type: 'SAVE_SETTINGS', patch: { citationMode: ck } });
+        if (prevHide !== (ck === 'hide')) api.retranslate(null, null);
+        else api.rerender();
+      });
+    }
+    addItem(
+      settings.renderMarkdown !== false ? '● 渲染 Markdown 与公式' : '○ 渲染 Markdown 与公式',
+      '',
+      async () => {
+        settings.renderMarkdown = settings.renderMarkdown === false;
+        await chrome.runtime.sendMessage({ type: 'SAVE_SETTINGS', patch: { renderMarkdown: settings.renderMarkdown } });
+        api.rerender();
+      }
+    );
     addSep();
 
     for (const m of installedModels.slice(0, 5)) {
@@ -864,7 +1439,7 @@
     hudText: null,
 
     cacheKey(text) {
-      return `${settings.model}|${settings.targetLang}|${text}`;
+      return `${settings.model}|${settings.targetLang}|${settings.citationMode || 'hide'}|${text}`;
     },
 
     isEligible(el) {

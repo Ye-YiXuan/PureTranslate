@@ -18,6 +18,7 @@ from . import __version__
 from .config import AppConfig
 from .history_store import HistoryStore
 from .ocr_engine import LocalOCREngine
+from .rich_academic import strip_citations
 from .translator import OllamaTranslator
 
 
@@ -107,6 +108,16 @@ def _parse_openai_translation_request(
     system_text = "\n".join(system_parts)
     raw_user = user_parts[-1] if user_parts else ""
     source_text = _strip_translation_wrapper(raw_user)
+
+    # Optional pre-translation academic citation stripping (preserves {v0} pdf2zh placeholders untouched)
+    req_cite = str(body.get("citation_mode") or "").strip().lower()
+    eff_cite = req_cite if req_cite in ("hide", "dim", "keep") else (
+        getattr(config, "citation_mode", "hide") if config else "hide"
+    )
+    if eff_cite == "hide" and source_text:
+        cleaned_cite, _hits = strip_citations(source_text)
+        if cleaned_cite:
+            source_text = cleaned_cite
 
     req_model = str(body.get("model") or "").strip()
     default_model = config.default_model if config else "hy-mt1.5:1.8b"

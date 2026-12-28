@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 
 from .config import AppConfig, THEME_PRESETS
 from .i18n import resolve_ui_language
-from .popup_window import build_editorial_html, build_font_stack
+from .popup_window import build_editorial_html, build_font_stack, register_svg_math_renderer
 
 
 _RECOMMENDED_CJK = [
@@ -53,12 +53,14 @@ _RECOMMENDED_LATIN = [
 ]
 
 _SAMPLE_ZH = (
-    "Attention Is All You Need（2017）提出了 Transformer 架构，以自注意力机制替代循环网络，显著提升了并行训练效率。\n\n"
-    "你可以自由搭配中文字体、英文字体、字号、行距、字距、段距与盘古之白，实时预览最舒适的阅读质感。"
+    "本文提出 **PureAttention** 架构，显著降低了长序列计算成本。\n"
+    "$$L_{\\mathrm{BCE}} = \\frac{1}{N} \\sum_{i=1}^{N} y_i \\log(p_i) \\tag{1}$$\n"
+    "可实时定制字体、行距、字距、段距与公式渲染效果。"
 )
 _SAMPLE_EN = (
-    "Attention Is All You Need (2017) introduced the Transformer architecture, replacing recurrence with self-attention.\n\n"
-    "Customize CJK & Latin fonts, font size, line height, letter spacing, paragraph gap, and theme with live preview."
+    "We introduce **PureAttention**, reducing long-sequence complexity.\n"
+    "$$L_{\\mathrm{BCE}} = \\frac{1}{N} \\sum_{i=1}^{N} y_i \\log(p_i) \\tag{1}$$\n"
+    "Customize fonts, spacing, theme, and offline math rendering live."
 )
 
 
@@ -190,6 +192,10 @@ class AppearanceDialog(QWidget):
         self._chk_pangu.stateChanged.connect(self._on_any_changed)
         root.addWidget(self._chk_pangu)
 
+        self._chk_md = QCheckBox()
+        self._chk_md.stateChanged.connect(self._on_any_changed)
+        root.addWidget(self._chk_md)
+
         # Footer buttons
         btn_row = QHBoxLayout()
         self._btn_reset = QPushButton()
@@ -274,6 +280,7 @@ class AppearanceDialog(QWidget):
         self._lbl_maxw.setText(self._t("卡片最大宽", "Max Card Width"))
         self._lbl_op.setText(self._t("不透明度", "Opacity"))
         self._chk_pangu.setText(self._t("中英混排自动微间距（盘古之白）", "Auto CJK-Latin Micro-Spacing (Pangu)"))
+        self._chk_md.setText(self._t("渲染 Markdown 与离线 LaTeX 数学公式", "Render Markdown & Offline LaTeX Math"))
         self._btn_reset.setText(self._t("恢复默认排版", "Reset Defaults"))
         self._btn_close.setText(self._t("完成", "Done"))
         self._refresh_preview()
@@ -290,6 +297,7 @@ class AppearanceDialog(QWidget):
             self._sl_maxw.setValue(max(360, min(860, int(self._config.max_card_width))))
             self._sl_op.setValue(max(45, min(100, int(round(self._config.opacity * 100)))))
             self._chk_pangu.setChecked(bool(self._config.pangu_spacing))
+            self._chk_md.setChecked(bool(getattr(self._config, "render_markdown", True)))
             for k, btn in self._theme_btns.items():
                 btn.setChecked(k == self._config.theme)
             self._update_value_labels()
@@ -325,6 +333,7 @@ class AppearanceDialog(QWidget):
         self._config.max_card_width = self._sl_maxw.value()
         self._config.opacity = round(self._sl_op.value() / 100.0, 2)
         self._config.pangu_spacing = self._chk_pangu.isChecked()
+        self._config.render_markdown = self._chk_md.isChecked()
         self._config.save()
         self._update_value_labels()
         self._refresh_preview()
@@ -340,6 +349,7 @@ class AppearanceDialog(QWidget):
         self._config.paragraph_spacing = 11
         self._config.max_card_width = 560
         self._config.pangu_spacing = True
+        self._config.render_markdown = True
         self._config.opacity = 0.96
         self._config.save()
         self.load_from_config()
@@ -354,6 +364,11 @@ class AppearanceDialog(QWidget):
         self._preview.setStyleSheet("background: transparent; border: none;")
         stack = build_font_stack(self._config.font_family, self._config.latin_font_family)
         sample = _SAMPLE_ZH if self._is_zh() else _SAMPLE_EN
+        math_cb = register_svg_math_renderer(
+            self._preview.document(),
+            color=preset["text"],
+            font_size=self._config.font_size,
+        )
         html_doc = build_editorial_html(
             sample,
             font_family=stack,
@@ -364,6 +379,10 @@ class AppearanceDialog(QWidget):
             letter_spacing=self._config.letter_spacing,
             paragraph_spacing=self._config.paragraph_spacing,
             use_pangu=self._config.pangu_spacing,
+            citation_mode=getattr(self._config, "citation_mode", "hide"),
+            render_markdown=getattr(self._config, "render_markdown", True),
+            is_dark=(preset["is_dark"] == "1"),
+            math_renderer=math_cb,
         )
         self._preview.setHtml(html_doc)
 

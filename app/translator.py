@@ -146,20 +146,28 @@ def build_prompt(
     extra_block = ("\n" + "\n".join(extra_parts)) if extra_parts else ""
     system_prompt = (
         f"你是一名专业精准的翻译引擎。请将用户输入准确自然地翻译为{tgt_zh}（{tgt_en}）。"
-        "严格要求：只输出最终译文，保留专有名词/代码标识符/数字格式，不要任何解释、前言或引号。"
+        "严格要求：只输出最终译文，保留专有名词/代码标识符/数字格式，不要任何解释、前言或多余引号；"
+        "若原文含独立数学公式，请独占一行使用 $$...$$（若带公式编号如 (7)，写在 $$...$$ 末尾的 \\tag{7} 中，不要把编号混入中文句子）；行内变量才使用 $...$。"
         f"{extra_block}"
     )
     return system_prompt, text
 
 
-def build_vlm_prompt(target_lang: str) -> str:
+def build_vlm_prompt(target_lang: str, extract_latex_only: bool = False) -> str:
+    if extract_latex_only:
+        return (
+            "请精准识别图片中的所有数学公式并直接输出为标准 LaTeX 格式。"
+            "严格要求：独立公式独占一行使用 $$...$$（如有编号如 (7) 请写成 \\tag{7}），行内公式使用 $...$；"
+            "若包含多个公式请逐行清晰列出；只输出 LaTeX 公式本身，不要任何解释或多余文字。"
+        )
     if target_lang == "auto":
         tgt_desc = "简体中文（若图片主要是中文则译为英语）"
     else:
         tgt_desc = LANG_INFO.get(target_lang, ("Chinese", "zh-Hans", "中文"))[2]
     return (
-        f"请直接识别图片中的所有文字并将其准确翻译为{tgt_desc}。"
-        "要求：只输出最终译文，保持清晰分段与公式/代码原样，不要输出多余说明。"
+        f"请直接识别图片中的所有文字与数学公式，并将文字准确翻译为{tgt_desc}。"
+        "严格要求：只输出最终译文与公式，保持清晰分段；独立数学公式必须独占一行并用标准 LaTeX $$...$$ 表示"
+        "（若带公式编号如 (7) 请写在 $$...$$ 末尾的 \\tag{7} 中，不要混入中文正文），行内符号使用 $...$；不要输出多余说明。"
     )
 
 
@@ -343,9 +351,10 @@ class OllamaTranslator:
         cpu_only: bool = False,
         keep_alive: str = "10m",
         should_cancel: Optional[Callable[[], bool]] = None,
+        extract_latex_only: bool = False,
     ) -> Generator[Tuple[str, Optional[StreamMetrics]], None, None]:
         b64 = pil_to_base64_png(image)
-        prompt = build_vlm_prompt(target_lang)
+        prompt = build_vlm_prompt(target_lang, extract_latex_only=extract_latex_only)
 
         if self.backend == "openai":
             payload = {

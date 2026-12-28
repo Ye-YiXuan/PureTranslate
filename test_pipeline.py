@@ -519,6 +519,84 @@ def test_openai_gateway_and_zotero() -> None:
     print(f"[PASS] OpenAI gateway (/v1/models, /v1/chat/completions SSE+JSON) & Zotero XPI verified ({xpi_path.name})")
 
 
+def test_academic_math_and_citations() -> None:
+    import re
+    from PySide6.QtGui import QTextDocument
+    from PySide6.QtWidgets import QApplication
+    from app.local_bridge import _parse_openai_translation_request
+    from app.popup_window import register_svg_math_renderer
+    from app.rich_academic import (
+        build_academic_html,
+        extract_latex_formulas,
+        find_citations,
+        latex_to_svg,
+        strip_citations,
+    )
+
+    # 1. Citation detection & stripping (diacritics, Chinese parens, brackets, PDF superscripts)
+    src_shot1 = (
+        "Tools like WinDENDRO (Instruments, 2007), CooRecorder (Maxwell and Larsson, 2021), "
+        "and deep learning [1, 2-4] outperform legacy methods "
+        "(Fabijańska et al., 2017; Kim et al., 2023; Pola\u02C7cek et al., 2023; Wang et al., 2025). "
+        "Observed.12–15 Confirmed¹⁻³."
+    )
+    hits = find_citations(src_shot1)
+    assert len(hits) == 6, f"Expected 6 citations, got {[h.raw for h in hits]}"
+    cleaned, _ = strip_citations(src_shot1)
+    assert "Fabijańska" not in cleaned and "[1, 2-4]" not in cleaned and "12–15" not in cleaned
+
+    # 2. Zero false positives on stats, units, arrays, figures, chemical formulas & pdf2zh {v0}
+    safe = (
+        "We measured p < 0.05 across 1,200 samples at 10⁻³ m² (Table 1, 2020) and Fig. 2 "
+        "with x[0] + dp[1] in [2024] using CO2, δ18O, and {v0} (n = 42)."
+    )
+    assert find_citations(safe) == [], f"Unexpected false positives: {find_citations(safe)}"
+
+    # 3. Gateway pre-translation citation stripping + {v0} preservation
+    cfg = AppConfig()
+    cfg.citation_mode = "hide"
+    gw_src, _, _, gw_st, _ = _parse_openai_translation_request(
+        {
+            "model": "auto",
+            "messages": [{"role": "user", "content": "Transformer {v0} excels (Vaswani et al., 2017)."}],
+        },
+        cfg,
+    )
+    assert gw_src == "Transformer {v0} excels." and gw_st == "__gateway_placeholder__", gw_src
+
+    # 4. LaTeX -> SVG -> 2x HiDPI QImage rendering + Markdown display-math & (7) hoisting
+    app = QApplication.instance() or QApplication(sys.argv)
+    svg, w, h = latex_to_svg(r"\frac{\alpha + \beta}{\sqrt[3]{x_i^2}} + \sum_{i=1}^{N} \mathbb{R}^d", "#24292f", 14, True)
+    assert svg.startswith("<svg") and w > 40 and h > 20
+
+    sample_md = (
+        "## 损失定义\n"
+        "每个辅助输出损失 $L_{\\mathrm{dsi}}$ 成本约 $100 to $200：\n"
+        "$L_{\\mathrm{dsi}} = L_{\\mathrm{BCE}}(\\hat{y}_i, y) + L_{\\mathrm{Dice}}(\\sigma(\\hat{y}_i), y) \\qquad$ ，其中 $i \\in \\{2, 3, 4\\}$ （7）。\n"
+        "$$L_{\\mathrm{BCE}} = \\frac{1}{N} \\sum_{i=1}^{N} y_i \\log(p_i)$$\n"
+        "。"
+    )
+    formulas = extract_latex_formulas(sample_md)
+    assert len(formulas) == 4 and all("$100" not in f for f in formulas), formulas
+
+    doc = QTextDocument()
+    math_cb = register_svg_math_renderer(doc, "#24292f", 14)
+    out_html = build_academic_html(
+        sample_md,
+        font_family="Microsoft YaHei UI",
+        font_size=14,
+        color="#24292f",
+        citation_mode="hide",
+        render_markdown=True,
+        math_renderer=math_cb,
+    )
+    assert "ptmath://eq_" in out_html
+    assert "(7)" in out_html and "（7）" not in out_html
+    assert "$100 to $200" in out_html
+    assert "<p style=" in out_html and not re.search(r"<p[^>]*>。</p>", out_html)
+    print("[PASS] Academic citation filter, Markdown layout, and 2x HiDPI SVG math renderer verified")
+
+
 if __name__ == "__main__":
     test_hotkeys()
     test_prompts()
@@ -528,6 +606,7 @@ if __name__ == "__main__":
     test_subtitle_tracker()
     test_audio_subtitle()
     test_openai_gateway_and_zotero()
+    test_academic_math_and_citations()
     if "--with-llm" in sys.argv:
         models = [a for a in sys.argv[1:] if a != "--with-llm"]
         for m in models:

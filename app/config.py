@@ -153,6 +153,8 @@ class AppConfig:
     paragraph_spacing: int = 11                  # 0 ~ 28 px
     max_card_width: int = 560                    # 360 ~ 860 px
     pangu_spacing: bool = True                   # auto quarter-space between CJK and Latin/digits
+    citation_mode: str = "hide"                  # "hide" | "dim" | "keep"
+    render_markdown: bool = True                 # render Markdown + offline SVG LaTeX formulas
     opacity: float = 0.96
     subtitle_interval_ms: int = 450
     subtitle_font_size: int = 20

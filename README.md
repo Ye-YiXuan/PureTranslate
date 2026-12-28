@@ -5,7 +5,7 @@
 **PureRef-inspired, 100% local & offline translator suite for Windows Desktop + Chrome/Edge + Zotero 7–10.**
 Zero subscriptions. Zero API limits. Zero visual clutter.
 
-[![Version](https://img.shields.io/badge/version-v0.5.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate/releases)
+[![Version](https://img.shields.io/badge/version-v0.6.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate/releases)
 [![CI](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml/badge.svg)](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--10-38bdf8?style=flat-square)](#)
@@ -49,6 +49,10 @@ English | [简体中文](README.zh-CN.md)
 ## Key Features
 
 - **PureRef-Style Borderless Cards**: No permanent title bars or bulky forms. Content-fit auto-sizing from a compact single-word pill (`140×74`) to a breathable editorial paragraph.
+- **Unified Academic Reading & Visual Formula Engine (Desktop + Browser + Zotero + Gateway)**:
+  - **Pre-Translation Smart Citation Filter (`Hide` / `Dim` / `Keep`)**: Automatically detects numeric brackets (`[1, 2–4]`), multi-author-year citations (`(Fabijańska et al., 2017; Poláček et al., 2023)`, diacritic-safe), Unicode superscripts (`¹⁻³`), and PDF superscripts (`observed.12–15`) while strictly protecting stats/units (`p < 0.05`, `10⁻³ m²`, `Fig. 2`, `{v0}`). Default **Hide** mode strips citations *before* calling local models so citations never pollute translations, with one-click switching to **Dim** badges or **Keep**.
+  - **100% Offline Markdown & LaTeX Formula Rendering**: Renders headings, bold/italic, code blocks, and centered display equations with right-aligned equation numbers (`(7)` / `\tag{7}`) — natively via **MathML Core** in Zotero & Chrome/Edge, and via a **zero-dependency pure-Python LaTeX → 2× HiDPI SVG engine** in Windows Desktop (`PySide6.QtSvg`).
+  - **Visual Formula OCR (`∑ VLM`) & Copy LaTeX Source**: Snip any complex equation or scanned paper block on Desktop (`Alt + Q`) → click **`∑ VLM`** to transcribe & translate formulas via your local vision model (`qwen3.5:4b` / `gemma4:e4b`), or right-click **`Extract LaTeX Only`** / **`Copy LaTeX Formula Source`** across all three clients for instant Overleaf/Typora pasting.
 - **Full Typography & 5-Theme Studio (Desktop + Browser + Zotero)**: Built-in live **Appearance & Typography** panel across all three clients — pair separate **Latin/digit & CJK fonts** (auto-enumerates installed system fonts on Windows with smart cross-platform fallbacks, never requiring any single font), tune **font size, line height, letter spacing, paragraph gap, max card width, opacity, and CJK-Latin auto-spacing (Pangu)** across **5 eye-friendly themes** (`Warm Paper`, `Pure White`, `Warm Sepia`, `PureRef Dark`, `Midnight Black`).
 - **Zero-Squish Source Comparison**: Hold **`Space`** for Lightroom-style in-place original preview, click **`Split`** to expand a horizontal side-by-side split pane, or spawn an independent **PureRef image sticker** (zoomable/draggable).
 - **PureTranslate for Zotero (`Zotero 7–10`)**:
@@ -102,7 +106,7 @@ Launch silently to the system tray:
 - Customize fonts, spacing, and themes anytime via tray → **`🎨 Appearance & Typography…`**.
 
 ### 2. Load the Browser Extension (Chrome / Edge / Brave)
-> **No Git needed**: Download `PureTranslate-extension-v0.5.0.zip` directly from [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) and unzip it, or use `browser-extension/` from this repo.
+> **No Git needed**: Download `PureTranslate-extension-v0.6.0.zip` directly from [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) and unzip it, or use `browser-extension/` from this repo.
 
 1. Open `chrome://extensions/` (or `edge://extensions/`).
 2. Enable **Developer mode** (top right).
@@ -113,8 +117,8 @@ Launch silently to the system tray:
 ### 3. Install PureTranslate for Zotero (Zotero 7 / 8 / 9 / 10)
 
 #### Option A — Standalone PureRef Zotero Plugin (Recommended)
-1. Download `PureTranslate-zotero-v0.5.6.xpi` from [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) (or run `.venv\Scripts\python.exe scripts\package_zotero.py` locally).
-2. Open Zotero → **Tools → Plugins** → drag `PureTranslate-zotero-v0.5.6.xpi` directly into the Plugins window (or click the gear icon → **Install Plugin From File…**).
+1. Download `PureTranslate-zotero-v0.6.0.xpi` from [Releases](https://github.com/Ye-YiXuan/PureTranslate/releases) (or run `.venv\Scripts\python.exe scripts\package_zotero.py` locally).
+2. Open Zotero → **Tools → Plugins** → drag `PureTranslate-zotero-v0.6.0.xpi` directly into the Plugins window (or click the gear icon → **Install Plugin From File…**).
 3. Open any PDF/EPUB, select text, and click **`PT`** (or use the blue **`PT`** button on the reader toolbar for settings & **Appearance & Typography**).
 4. **Cross-page / cross-column stitching**: click **`+ Stitch`** on an open card, flip to the next page/column and select the continuation — PureTranslate repairs hyphenated words and re-translates in place.
 5. **Pop out outside Zotero**: click **`↗ Pop`** (with PureTranslate Desktop running) to detach the card onto your desktop or second monitor.

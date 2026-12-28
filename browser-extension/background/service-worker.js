@@ -16,6 +16,8 @@ const DEFAULT_SETTINGS = {
   paragraphSpacing: 11,
   maxCardWidth: 540,
   panguSpacing: true,
+  citationMode: 'hide',
+  renderMarkdown: true,
   opacity: 0.96,
   keepAlive: '10m',
   disabledHosts: [],
@@ -96,12 +98,69 @@ function buildMessages(text, modelId, targetLang, translationStyle = 'default') 
         role: 'system',
         content:
           `你是一名专业精准的翻译引擎。请将用户输入准确自然地翻译为${tgt.zh}（${tgt.en}）。` +
-          '严格要求：只输出最终译文，保留专有名词/代码标识符/数字格式，不要任何解释、前言或引号。' +
+          '严格要求：只输出最终译文，保留专有名词/代码标识符/数字格式，不要任何解释、前言或多余引号；' +
+          '若原文含独立数学公式，请独占一行使用 $$...$$（若带编号如 (7) 写在 $$...$$ 末尾的 \\tag{7} 中，不要混入中文句子）；行内变量才使用 $...$。' +
           (extra ? `\n${extra}` : ''),
       },
       { role: 'user', content: text },
     ],
   };
+}
+
+// Smart academic citation pre-translation stripper (mirrors Desktop & Zotero v0.6.0)
+const SW_NON_AUTHOR_RE = /^(?:Fig(?:ure)?|Table|Tab|Eq(?:uation)?|Section|Sec|Chapter|Ch|Appendix|Model|Dataset|Version|Release|Step|Case|Group|Phase|Stage|Sample|Run|Test|Trial|Part|Line|Page|Vol|No|图|表|式|公式|第\d|模型|数据集)\b/i;
+const SW_NAME_CHAR = "[A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF\\u0300-\\u036F\\u02B0-\\u02FF\\u00A8\\u00B4\\u00B8'\\-\\u2019.]";
+const SW_NAME_START = "[A-Z\\u00C0-\\u024F\\u1E00-\\u1EFF]";
+const SW_AUTHOR_YEAR_RE = new RegExp(
+  "^(?:(?:see|cf\\.?|e\\.g\\.?,?|i\\.e\\.?,?|for\\s+example,?|also|reviewed\\s+in|adapted\\s+from|cited\\s+in|如|见|参见)\\s+)*" +
+    `(?:${SW_NAME_START}${SW_NAME_CHAR}+` +
+    `(?:\\s+(?:van|von|de|del|della|da|di|le|la|du|al|el|bin|st\\.?|der|den|ter|ten)\\s+${SW_NAME_START}${SW_NAME_CHAR}+|\\s+${SW_NAME_START}${SW_NAME_CHAR}+){0,3}` +
+    `(?:\\s*(?:et\\s+al\\.?|(?:&|and|und|et)\\s+${SW_NAME_START}${SW_NAME_CHAR}+(?:\\s+${SW_NAME_START}${SW_NAME_CHAR}+){0,2}))?` +
+    `|[\\u4e00-\\u9fff]{2,4}(?:等|(?:与|和|、)[\\u4e00-\\u9fff]{2,4})?)` +
+    "[,，]?\\s*(?:19|20)\\d{2}[a-z]?(?:\\s*[,，;；]\\s*(?:(?:19|20)\\d{2}[a-z]?|[a-z]|pp?\\.?\\s*\\d+(?:\\s*[-–—]\\s*\\d+)?))*$"
+);
+
+function swStripCitations(text) {
+  const s = String(text || '');
+  if (!s) return s;
+  const hits = [];
+  const addHit = (start, end) => {
+    if (end <= start) return;
+    for (const h of hits) if (start < h.end && end > h.start) return;
+    hits.push({ start, end });
+  };
+  let m;
+  const bRe = /[\[【［]([1-9]\d{0,2}(?:\s*[-–—]\s*[1-9]\d{0,2})?(?:\s*[,，;；]\s*[1-9]\d{0,2}(?:\s*[-–—]\s*[1-9]\d{0,2})?)*)[\]】］]/g;
+  while ((m = bRe.exec(s)) !== null) {
+    if (m.index > 0 && /(?:^|[^A-Za-z])[A-Za-z]{1,2}$/.test(s.slice(Math.max(0, m.index - 4), m.index))) continue;
+    addHit(m.index, m.index + m[0].length);
+  }
+  const pRe = /[(（]([^()（）]{4,900})[)）]/g;
+  while ((m = pRe.exec(s)) !== null) {
+    const inner = m[1].trim();
+    if (!/(?:19|20)\d{2}/.test(inner)) continue;
+    const parts = inner.split(/\s*[;；]\s*/).filter(Boolean);
+    if (parts.length && parts.every((pt) => {
+      const norm = pt.replace(/[\u02C7\u02CA\u02CB\u02C6\u02DC\u00B4\u00A8\u00B8]/g, '').replace(/\s+/g, ' ').trim();
+      return norm && !SW_NON_AUTHOR_RE.test(norm) && SW_AUTHOR_YEAR_RE.test(norm);
+    })) {
+      addHit(m.index, m.index + m[0].length);
+    }
+  }
+  const uRe = /([.,;:!?。，；：！？)）]|(?<![A-Za-z0-9])[A-Za-z]{4,}|[\u4e00-\u9fff])([¹²³⁴⁵⁶⁷⁸⁹][⁰¹²³⁴⁵⁶⁷⁸⁹,，⁻–-]*)(?![A-Za-z0-9⁰¹²³⁴⁵⁶⁷⁸⁹])/g;
+  while ((m = uRe.exec(s)) !== null) addHit(m.index + m[1].length, m.index + m[0].length);
+  if (!hits.length) return s;
+  hits.sort((a, b) => a.start - b.start);
+  let out = '';
+  let pos = 0;
+  for (const h of hits) { out += s.slice(pos, h.start); pos = h.end; }
+  out += s.slice(pos);
+  return out
+    .replace(/[ \t]+([.,;:!?。，；：！？)）])/g, '$1')
+    .replace(/([(\（])[ \t]+/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .trim() || s;
 }
 
 function buildOptions(style, cpuOnly) {
@@ -244,6 +303,7 @@ chrome.runtime.onConnect.addListener((port) => {
       const modelId = msg.model || settings.model;
       const targetLang = msg.targetLang || settings.targetLang;
       const translationStyle = msg.translationStyle || settings.translationStyle || 'default';
+      const citationMode = msg.citationMode || settings.citationMode || 'hide';
       const cpuOnly = typeof msg.cpuOnly === 'boolean' ? msg.cpuOnly : settings.cpuOnly;
 
       const safePost = (data) => {
@@ -256,7 +316,8 @@ chrome.runtime.onConnect.addListener((port) => {
 
       try {
         if (msg.type === 'TRANSLATE_TEXT') {
-          const { style, messages } = buildMessages(msg.text, modelId, targetLang, translationStyle);
+          const effText = citationMode === 'hide' ? swStripCitations(msg.text) : msg.text;
+          const { style, messages } = buildMessages(effText, modelId, targetLang, translationStyle);
           const payload = {
             model: modelId,
             messages,
@@ -288,7 +349,8 @@ chrome.runtime.onConnect.addListener((port) => {
             safePost({ type: 'OCR_DONE', text: ocrText, ocrMs });
 
             if (ocrText) {
-              const { style, messages } = buildMessages(ocrText, modelId, targetLang, translationStyle);
+              const effOcr = citationMode === 'hide' ? swStripCitations(ocrText) : ocrText;
+              const { style, messages } = buildMessages(effOcr, modelId, targetLang, translationStyle);
               const payload = {
                 model: modelId,
                 messages,
@@ -323,8 +385,8 @@ chrome.runtime.onConnect.addListener((port) => {
               {
                 role: 'user',
                 content:
-                  `请直接识别图片中的所有文字并将其准确翻译为${tgtDesc}。` +
-                  '只输出最终译文，不要多余说明。',
+                  `请直接识别图片中的所有文字与数学公式，并将文字准确翻译为${tgtDesc}。` +
+                  '要求：只输出最终译文与公式，独立公式独占一行使用 $$...$$（若带公式编号如 (7) 写在 $$...$$ 末尾的 \\tag{7} 中），行内符号使用 $...$，不要多余说明。',
                 images: [msg.imageBase64],
               },
             ],

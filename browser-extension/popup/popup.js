@@ -2,6 +2,7 @@ const statusLine = document.getElementById('statusLine');
 const modelSelect = document.getElementById('modelSelect');
 const styleSelect = document.getElementById('styleSelect');
 const langSelect = document.getElementById('langSelect');
+const citationSelect = document.getElementById('citationSelect');
 const themeSelect = document.getElementById('themeSelect');
 const ollamaUrlInput = document.getElementById('ollamaUrlInput');
 const chkInstant = document.getElementById('chkInstant');
@@ -28,6 +29,7 @@ const valLetterSpacing = document.getElementById('valLetterSpacing');
 const valParaGap = document.getElementById('valParaGap');
 const valMaxWidth = document.getElementById('valMaxWidth');
 const chkPangu = document.getElementById('chkPangu');
+const chkMarkdown = document.getElementById('chkMarkdown');
 const btnResetTypo = document.getElementById('btnResetTypo');
 
 const isZh = (navigator.language || 'zh').toLowerCase().startsWith('zh');
@@ -64,6 +66,14 @@ function applyLocale() {
   btnBench.textContent = L.bench;
   btnClear.textContent = L.clear;
   btnFreeVram.textContent = L.free;
+}
+
+function syncTypoLabels() {
+  valFontSize.textContent = `${rngFontSize.value}px`;
+  valLineHeight.textContent = `${Number(rngLineHeight.value).toFixed(2)}×`;
+  valLetterSpacing.textContent = `${Number(rngLetterSpacing.value).toFixed(1)}px`;
+  valParaGap.textContent = `${rngParaGap.value}px`;
+  valMaxWidth.textContent = `${rngMaxWidth.value}px`;
 }
 
 async function getActiveTab() {
@@ -127,6 +137,7 @@ async function init() {
 
   styleSelect.value = settings.translationStyle || 'default';
   langSelect.value = settings.targetLang || 'auto';
+  citationSelect.value = settings.citationMode || 'hide';
   themeSelect.value = settings.theme || 'light';
   ollamaUrlInput.value = settings.ollamaUrl || 'http://127.0.0.1:11434';
   chkInstant.checked = Boolean(settings.instantSelect);
@@ -140,6 +151,7 @@ async function init() {
   rngParaGap.value = String(settings.paragraphSpacing ?? 11);
   rngMaxWidth.value = String(settings.maxCardWidth ?? 540);
   chkPangu.checked = settings.panguSpacing !== false;
+  chkMarkdown.checked = settings.renderMarkdown !== false;
   syncTypoLabels();
 
   disabledHosts = Array.isArray(settings.disabledHosts) ? [...settings.disabledHosts] : [];
@@ -165,6 +177,10 @@ langSelect.addEventListener('change', async () => {
   await savePatch({ targetLang: langSelect.value });
 });
 
+citationSelect.addEventListener('change', async () => {
+  await savePatch({ citationMode: citationSelect.value });
+});
+
 themeSelect.addEventListener('change', async () => {
   await savePatch({ theme: themeSelect.value });
 });
@@ -173,70 +189,7 @@ ollamaUrlInput.addEventListener('change', async () => {
   const val = ollamaUrlInput.value.trim().replace(/\/$/, '');
   if (!val) return;
   await savePatch({ ollamaUrl: val });
-  await function syncTypoLabels() {
-  valFontSize.textContent = `${rngFontSize.value}px`;
-  valLineHeight.textContent = `${Number(rngLineHeight.value).toFixed(2)}×`;
-  valLetterSpacing.textContent = `${Number(rngLetterSpacing.value).toFixed(1)}px`;
-  valParaGap.textContent = `${rngParaGap.value}px`;
-  valMaxWidth.textContent = `${rngMaxWidth.value}px`;
-}
-
-fontFamilyInput.addEventListener('change', async () => {
-  await savePatch({ fontFamily: fontFamilyInput.value.trim() || 'auto' });
-});
-latinFontInput.addEventListener('change', async () => {
-  await savePatch({ latinFontFamily: latinFontInput.value.trim() || 'auto' });
-});
-rngFontSize.addEventListener('input', syncTypoLabels);
-rngFontSize.addEventListener('change', async () => {
-  await savePatch({ fontSize: Number(rngFontSize.value) });
-});
-rngLineHeight.addEventListener('input', syncTypoLabels);
-rngLineHeight.addEventListener('change', async () => {
-  await savePatch({ lineHeight: Number(rngLineHeight.value) });
-});
-rngLetterSpacing.addEventListener('input', syncTypoLabels);
-rngLetterSpacing.addEventListener('change', async () => {
-  await savePatch({ letterSpacing: Number(rngLetterSpacing.value) });
-});
-rngParaGap.addEventListener('input', syncTypoLabels);
-rngParaGap.addEventListener('change', async () => {
-  await savePatch({ paragraphSpacing: Number(rngParaGap.value) });
-});
-rngMaxWidth.addEventListener('input', syncTypoLabels);
-rngMaxWidth.addEventListener('change', async () => {
-  await savePatch({ maxCardWidth: Number(rngMaxWidth.value) });
-});
-chkPangu.addEventListener('change', async () => {
-  await savePatch({ panguSpacing: chkPangu.checked });
-});
-btnResetTypo.addEventListener('click', async () => {
-  const defaults = {
-    theme: 'light',
-    fontFamily: 'auto',
-    latinFontFamily: 'auto',
-    fontSize: 14,
-    lineHeight: 1.74,
-    letterSpacing: 0.2,
-    paragraphSpacing: 11,
-    maxCardWidth: 540,
-    panguSpacing: true,
-    opacity: 0.96,
-  };
-  await savePatch(defaults);
-  themeSelect.value = defaults.theme;
-  fontFamilyInput.value = defaults.fontFamily;
-  latinFontInput.value = defaults.latinFontFamily;
-  rngFontSize.value = String(defaults.fontSize);
-  rngLineHeight.value = String(defaults.lineHeight);
-  rngLetterSpacing.value = String(defaults.letterSpacing);
-  rngParaGap.value = String(defaults.paragraphSpacing);
-  rngMaxWidth.value = String(defaults.maxCardWidth);
-  chkPangu.checked = true;
-  syncTypoLabels();
-});
-
-init();
+  await init();
 });
 
 chkInstant.addEventListener('change', async () => {
@@ -306,14 +259,6 @@ btnFreeVram.addEventListener('click', async () => {
   }
 });
 
-function syncTypoLabels() {
-  valFontSize.textContent = `${rngFontSize.value}px`;
-  valLineHeight.textContent = `${Number(rngLineHeight.value).toFixed(2)}×`;
-  valLetterSpacing.textContent = `${Number(rngLetterSpacing.value).toFixed(1)}px`;
-  valParaGap.textContent = `${rngParaGap.value}px`;
-  valMaxWidth.textContent = `${rngMaxWidth.value}px`;
-}
-
 fontFamilyInput.addEventListener('change', async () => {
   await savePatch({ fontFamily: fontFamilyInput.value.trim() || 'auto' });
 });
@@ -343,6 +288,9 @@ rngMaxWidth.addEventListener('change', async () => {
 chkPangu.addEventListener('change', async () => {
   await savePatch({ panguSpacing: chkPangu.checked });
 });
+chkMarkdown.addEventListener('change', async () => {
+  await savePatch({ renderMarkdown: chkMarkdown.checked });
+});
 btnResetTypo.addEventListener('click', async () => {
   const defaults = {
     theme: 'light',
@@ -354,10 +302,13 @@ btnResetTypo.addEventListener('click', async () => {
     paragraphSpacing: 11,
     maxCardWidth: 540,
     panguSpacing: true,
+    citationMode: 'hide',
+    renderMarkdown: true,
     opacity: 0.96,
   };
   await savePatch(defaults);
   themeSelect.value = defaults.theme;
+  citationSelect.value = defaults.citationMode;
   fontFamilyInput.value = defaults.fontFamily;
   latinFontInput.value = defaults.latinFontFamily;
   rngFontSize.value = String(defaults.fontSize);
@@ -366,6 +317,7 @@ btnResetTypo.addEventListener('click', async () => {
   rngParaGap.value = String(defaults.paragraphSpacing);
   rngMaxWidth.value = String(defaults.maxCardWidth);
   chkPangu.checked = true;
+  chkMarkdown.checked = true;
   syncTypoLabels();
 });
 

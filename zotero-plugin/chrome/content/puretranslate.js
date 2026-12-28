@@ -882,6 +882,22 @@
     }
   }
 
+  function extractLatexFormulas(text) {
+    const scan = String(text || "").replace(/```[\s\S]*?```/g, "");
+    const out = [];
+    const re = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\((.+?)\\\)|\$(?!\s)((?:\\.|[^$\n])+?)(?<!\s)\$/g;
+    let m;
+    while ((m = re.exec(scan)) !== null) {
+      const raw = (m[1] || m[2] || m[3] || m[4] || "").trim();
+      if (!raw) continue;
+      if (m[4] && (/^\d[\d,.]*\s+(?:to|and|or|-|–|—|至|到)\s+\d/i.test(raw) || /^\d[\d,.]*\s+[A-Za-z]{2,}/.test(raw))) {
+        continue;
+      }
+      out.push(m[1] || m[2] ? `$$${raw}$$` : `$${raw}$`);
+    }
+    return out;
+  }
+
   function extractLatexTag(rawLatex) {
     let expr = String(rawLatex || "").trim();
     let tag = "";
@@ -1551,16 +1567,34 @@
       .ptz-card.ptz-stitch-armed .ptz-stitch-banner {
         display: flex;
       }
+      .ptz-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 8px 2px 8px;
+        flex-shrink: 0;
+      }
       .ptz-tabs {
         display: none;
         flex-wrap: wrap;
-        gap: 4px;
-        padding: 8px 14px 0 14px;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 12px 6px 12px;
+        border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+        flex-shrink: 0;
+      }
+      .ptz-card.ptz-dark .ptz-tabs {
+        border-bottom-color: rgba(255, 255, 255, 0.08);
       }
       .ptz-tabs.ptz-visible {
         display: flex;
       }
       .ptz-tab {
+        max-width: 196px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
         border: 1px solid rgba(15, 23, 42, 0.1);
         background: rgba(15, 23, 42, 0.03);
         color: #525866;
@@ -1669,7 +1703,7 @@
       .ptz-body {
         flex: 1 1 auto;
         overflow-y: auto;
-        padding: 30px 18px 12px 18px;
+        padding: 8px 18px 12px 18px;
         letter-spacing: 0.2px;
         word-break: break-word;
         cursor: default;
@@ -1681,9 +1715,7 @@
         cursor: grabbing;
       }
       .ptz-pin-btn {
-        position: absolute;
-        top: 6px;
-        left: 8px;
+        flex: 0 0 auto;
         width: 24px;
         height: 24px;
         padding: 0;
@@ -1697,7 +1729,6 @@
         box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
         cursor: pointer;
         opacity: 0.72;
-        z-index: 4;
         transition: opacity 0.14s ease, color 0.16s ease, background 0.16s ease, border-color 0.16s ease;
       }
       .ptz-pin-btn svg {
@@ -1886,20 +1917,18 @@
         color: #9aa0a6;
       }
       .ptz-top-pill {
-        position: absolute;
-        top: 6px;
-        right: 8px;
         display: flex;
         align-items: center;
+        flex-wrap: wrap;
+        justify-content: flex-end;
         gap: 2px;
         padding: 2px 5px;
         border-radius: 7px;
         background: rgba(250, 250, 248, 0.95);
         border: 1px solid rgba(15, 23, 42, 0.1);
         box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
-        opacity: 0.52;
+        opacity: 0.62;
         transition: opacity 0.14s ease;
-        z-index: 3;
       }
       .ptz-card.ptz-dark .ptz-top-pill {
         background: rgba(32, 33, 36, 0.95);
@@ -2787,7 +2816,9 @@
             : t("已解锁：可按住卡片自由拖动", "Unpinned: drag card freely")
         );
       });
-      this.root.appendChild(this.btnPin);
+      // Clean flex header bar: [Pushpin] on left, [Action Pill] on right — never overlaps compare tabs!
+      this.topBar = o.el("div", "ptz-topbar");
+      this.topBar.appendChild(this.btnPin);
 
       // Top-right action pill
       this.topPill = o.el("div", "ptz-top-pill");
@@ -2845,7 +2876,8 @@
       this.topPill.appendChild(this.btnSplit);
       this.topPill.appendChild(this.btnPopOut);
       this.topPill.appendChild(this.btnClose);
-      this.root.appendChild(this.topPill);
+      this.topBar.appendChild(this.topPill);
+      this.root.appendChild(this.topBar);
       this._syncPinVisual();
 
       this.tabsBar = o.el("div", "ptz-tabs");
@@ -3223,6 +3255,7 @@
       this.tabsBar.classList.add("ptz-visible");
       for (const [modelName, entry] of this.cache.entries()) {
         const tab = this.overlay.el("button", "ptz-tab", modelName);
+        tab.title = modelName;
         if (modelName === this.activeModel) tab.classList.add("ptz-active");
         tab.addEventListener("click", (e) => {
           e.stopPropagation();
@@ -3577,8 +3610,21 @@
 
     _openContextMenu(x, y) {
       const cfg = getSettings();
+      const latexList = extractLatexFormulas(this.currentText);
       const items = [
         { label: t("复制译文", "Copy Translation"), onClick: () => this._copyTranslation() },
+        ...(latexList.length
+          ? [
+              {
+                label: t("复制 LaTeX 公式源码", "Copy LaTeX Formula Source"),
+                onClick: () => {
+                  if (copyStringToClipboard(this.win, latexList.join("\n"))) {
+                    this.showToast(t("✓ 已复制 LaTeX 源码", "✓ Copied LaTeX source"));
+                  }
+                },
+              },
+            ]
+          : []),
         {
           label: t("复制原文", "Copy Source"),
           onClick: () => {
