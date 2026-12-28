@@ -24,10 +24,11 @@ def resolve_ui_language(setting: str = "auto") -> str:
 _STRINGS: Dict[str, Dict[str, str]] = {
     # Tray & main app
     "tray_tooltip": {
-        "zh": "PureTranslate (Alt+Q 截屏 | Alt+A 音频听译 | Alt+R OCR追字幕)",
-        "en": "PureTranslate (Alt+Q Snip | Alt+A Audio Sub | Alt+R OCR Sub)",
+        "zh": "SciLocalTranslate (Alt+Q 截屏/图内 | Alt+A 音频听译 | Alt+R OCR字幕)",
+        "en": "SciLocalTranslate (Alt+Q Snip/In-Img | Alt+A Audio Sub | Alt+R OCR Sub)",
     },
     "menu_snip_translate": {"zh": "框选截屏翻译 ({hk})", "en": "Snip & Translate ({hk})"},
+    "menu_snip_image_trans": {"zh": "🖼 截屏图内就地翻译（保留原图版面）", "en": "🖼 Snip In-Place Image Translate"},
     "menu_audio_sub": {"zh": "系统音频实时听译字幕 ({hk})", "en": "Live Audio Subtitles ({hk})"},
     "menu_ocr_sub": {"zh": "固定区域 OCR 实时追字幕 ({hk})", "en": "Fixed-Region OCR Subtitles ({hk})"},
     "menu_snip_ocr": {"zh": "框选纯 OCR ({hk})", "en": "Snip OCR Only ({hk})"},
@@ -57,16 +58,23 @@ _STRINGS: Dict[str, Dict[str, str]] = {
     "lang_en": {"zh": "English", "en": "English"},
 
     # Notifications & snip hints
-    "ready_title": {"zh": "PureTranslate 已就绪", "en": "PureTranslate Ready"},
+    "ready_title": {"zh": "SciLocalTranslate 已就绪", "en": "SciLocalTranslate Ready"},
     "ready_body": {
         "zh": "{q} 截屏 | {a} 音频听译 | {r} OCR字幕",
         "en": "{q} Snip | {a} Audio Sub | {r} OCR Sub",
     },
     "hotkey_warn_title": {"zh": "热键注册提示", "en": "Hotkey Registration Warning"},
     "hint_snip_translate": {
-        "zh": "拖动框选要翻译的区域  |  右键或 Esc 取消",
-        "en": "Drag to select region to translate  |  Right-click or Esc to cancel",
+        "zh": "拖动框选要翻译的区域  |  Tab 切换图内翻译  |  右键或 Esc 取消",
+        "en": "Drag to select region  |  Tab: In-Place Image  |  Right-click or Esc to cancel",
     },
+    "hint_snip_image": {
+        "zh": "拖动框选要图内就地翻译的图片/架构图  |  右键或 Esc 取消",
+        "en": "Drag to select diagram/image for in-place translation  |  Right-click or Esc to cancel",
+    },
+    "snip_mode_text": {"zh": "文字卡片", "en": "Text Card"},
+    "snip_mode_image": {"zh": "🖼 图内翻译", "en": "🖼 In-Place Image"},
+    "snip_mode_tab_hint": {"zh": "Tab 切换 · 右键/Esc 取消", "en": "Tab switch · Right-click/Esc cancel"},
     "hint_snip_ocr": {
         "zh": "拖动框选要识别文字的区域（仅 OCR 并复制） |  右键或 Esc 取消",
         "en": "Drag to select region for OCR & copy  |  Right-click or Esc to cancel",
@@ -86,6 +94,7 @@ _STRINGS: Dict[str, Dict[str, str]] = {
 
     # Card UI & menus
     "btn_copy": {"zh": "复制", "en": "Copy"},
+    "btn_img_trans": {"zh": "图内", "en": "In-Img"},
     "btn_compare": {"zh": "对照", "en": "Split"},
     "btn_source": {"zh": "原文", "en": "Source"},
     "btn_image": {"zh": "原图", "en": "Image"},
@@ -131,13 +140,15 @@ _STRINGS: Dict[str, Dict[str, str]] = {
     "toast_font_size": {"zh": "字号 {px}px", "en": "Font size {px}px"},
     "toast_opacity": {"zh": "透明度 {pct}%", "en": "Opacity {pct}%"},
     "no_snip_img": {"zh": "无截屏原图", "en": "No screenshot"},
-    "tip_stick_img": {"zh": "把截图原图变成独立 PureRef 贴纸悬浮在屏幕上", "en": "Pop out screenshot as an independent PureRef image sticker"},
+    "tip_stick_img": {"zh": "把截图原图弹出为独立贴屏浮窗", "en": "Pop out screenshot as an independent floating image window"},
     "tip_vlm_formula": {"zh": "使用本地视觉模型重新识别截图中的公式与文字（LaTeX 排版）", "en": "Re-recognize formulas & text from screenshot via local VLM (LaTeX)"},
+    "tip_img_trans": {"zh": "保留原图排版在图中原地替换译文（适合架构图、流程图、表格与界面）", "en": "Translate text directly inside the image preserving layout (diagrams, charts, UI)"},
     "tip_compare": {"zh": "水平展开左右双栏对照原文/原图（按住 Space 也可原地闪看）", "en": "Side-by-side source/image compare (or hold Space to peek)"},
 
     "ctx_copy": {"zh": "复制译文（双击卡片）", "en": "Copy Translation (Double-click)"},
     "ctx_copy_src": {"zh": "复制原文", "en": "Copy Source"},
     "ctx_copy_latex": {"zh": "复制 LaTeX 公式源码", "en": "Copy LaTeX Formula Source"},
+    "ctx_img_trans": {"zh": "🖼 图内就地翻译（保留原图版面）", "en": "🖼 In-Place Image Translate (Preserve Layout)"},
     "ctx_vlm_formula": {"zh": "∑ 公式/图文视觉重译 (VLM)", "en": "∑ Visual Formula Retranslate (VLM)"},
     "ctx_vlm_latex": {"zh": "∑ 提取截图 LaTeX 公式 (VLM)", "en": "∑ Extract LaTeX Only (VLM)"},
     "ctx_citations": {"zh": "参考文献引用处理", "en": "Academic Citation Handling"},
@@ -148,7 +159,7 @@ _STRINGS: Dict[str, Dict[str, str]] = {
     "toast_copied_latex": {"zh": "✓ 已复制 LaTeX 公式源码", "en": "✓ Copied LaTeX source"},
     "ctx_cmp_open": {"zh": "并排对照（左原文 / 右译文）", "en": "Side-by-Side Compare"},
     "ctx_cmp_close": {"zh": "收起并排对照", "en": "Close Side Compare"},
-    "ctx_sticker": {"zh": "原图独立贴屏 (PureRef 贴纸)", "en": "Detach Image Sticker (PureRef)"},
+    "ctx_sticker": {"zh": "原图独立贴屏", "en": "Detach Floating Image"},
     "ctx_models": {"zh": "切换模型（立即重译）", "en": "Switch Model (Auto Retranslate)"},
     "ctx_langs": {"zh": "目标语言", "en": "Target Language"},
     "ctx_mode_theme": {"zh": "模式与外观", "en": "Mode & Appearance"},
@@ -157,7 +168,7 @@ _STRINGS: Dict[str, Dict[str, str]] = {
     "ctx_overlay": {"zh": "原位覆盖截屏区域", "en": "Overlay on Snipped Region"},
     "ctx_pin": {"zh": "固定当前卡片（点窗外不消失）", "en": "Pin Card (Stay on Top)"},
     "ctx_theme_light": {"zh": "外观：温润纸白（护眼阅读）", "en": "Theme: Warm Paper (Light)"},
-    "ctx_theme_dark": {"zh": "外观：暗灰极简 (PureRef风)", "en": "Theme: PureRef Charcoal (Dark)"},
+    "ctx_theme_dark": {"zh": "外观：炭灰暗色", "en": "Theme: Charcoal Dark"},
     "ctx_close": {"zh": "关闭此卡片（中键 / Esc）", "en": "Close Card (Middle-click / Esc)"},
     "ctx_close_all": {"zh": "关闭全部卡片", "en": "Close All Cards"},
     "ctx_edit_cfg": {"zh": "编辑配置文件 (术语表/热键/后端)", "en": "Edit Config (Glossary / Hotkeys / Backend)"},
@@ -191,7 +202,7 @@ _STRINGS: Dict[str, Dict[str, str]] = {
     "sub_stop": {"zh": "停止并关闭字幕条 (Esc / 中键)", "en": "Stop & Close (Esc / Middle-click)"},
 
     # Benchmark dialog
-    "bench_title": {"zh": "⚡ 翻译速度测速 (PureTranslate Benchmark)", "en": "⚡ PureTranslate Speed Benchmark"},
+    "bench_title": {"zh": "⚡ 翻译速度测速 (SciLocalTranslate Benchmark)", "en": "⚡ SciLocalTranslate Speed Benchmark"},
     "bench_cpu_chk": {"zh": "纯 CPU 安全测速（不占显存）", "en": "CPU-Only Safe Mode (Zero VRAM)"},
     "bench_run_cur": {"zh": "测当前模型", "en": "Benchmark Current"},
     "bench_run_all": {"zh": "对比全部本地模型", "en": "Compare All Models"},
@@ -200,6 +211,35 @@ _STRINGS: Dict[str, Dict[str, str]] = {
     "bench_running": {"zh": "测速进行中…", "en": "Running benchmark…"},
     "bench_done": {"zh": "测速完成！可一键复制 Markdown 报告", "en": "Done! Click to copy Markdown report"},
     "bench_copied": {"zh": "✓ 已复制 Markdown 测速报告到剪贴板", "en": "✓ Markdown report copied"},
+
+    # In-place image translation window
+    "img_btn_orig": {"zh": "原图", "en": "Orig"},
+    "img_tip_orig": {"zh": "切换查看原图（按住 Space 也可零延迟闪看原图）", "en": "Toggle original image (or hold Space to peek)"},
+    "img_btn_save": {"zh": "保存", "en": "Save"},
+    "img_tip_block_edit": {"zh": "双击编辑译文 · 右键可还原原图", "en": "Double-click to edit · Right-click to restore"},
+    "img_edit_title": {"zh": "编辑图内译文", "en": "Edit Translated Text"},
+    "img_edit_prompt": {"zh": "修改此文本框译文（留空则还原为原图）：", "en": "Edit translation for this box (leave empty to restore original):"},
+    "img_toast_restored": {"zh": "已还原该框原图", "en": "Restored original region"},
+    "img_toast_reapplied": {"zh": "已恢复显示译文", "en": "Re-applied translation"},
+    "img_toast_copied": {"zh": "✓ 已复制高清译图到剪贴板", "en": "✓ Copied translated image"},
+    "img_save_title": {"zh": "保存图内翻译结果", "en": "Save Translated Image"},
+    "img_toast_saved": {"zh": "✓ 已保存图片", "en": "✓ Image saved"},
+    "img_ctx_edit_block": {"zh": "✎ 编辑该框译文（双击）", "en": "✎ Edit This Box (Double-click)"},
+    "img_ctx_restore_block": {"zh": "↩ 还原该框为原图", "en": "↩ Restore Original Region"},
+    "img_ctx_reapply_block": {"zh": "↪ 恢复显示该框译文", "en": "↪ Show Translation Again"},
+    "img_ctx_copy_block": {"zh": "复制该框译文", "en": "Copy Box Translation"},
+    "img_ctx_retrans_block": {"zh": "↻ 仅重译此框", "en": "↻ Retranslate This Box"},
+    "img_ctx_copy_img": {"zh": "复制高清译图 (Ctrl+C)", "en": "Copy Translated Image (Ctrl+C)"},
+    "img_ctx_save_img": {"zh": "保存为 PNG… (Ctrl+S)", "en": "Save as PNG… (Ctrl+S)"},
+    "img_ctx_split": {"zh": "左右并排对照（原图 | 译图）", "en": "Side-by-Side Compare (Orig | Trans)"},
+    "img_ctx_preserve_abbr": {"zh": "保留各领域英文缩写不翻译", "en": "Preserve Domain Acronyms Untranslated"},
+    "img_ctx_to_vlm_card": {"zh": "∑ 转为 VLM 公式卡片（适合密集公式段落）", "en": "∑ Open as VLM Formula Card (Best for Dense Math)"},
+    "img_ctx_to_text_card": {"zh": "转为普通文字翻译卡片", "en": "Open as Text Translation Card"},
+    "img_status_ocr": {"zh": "正在离线 OCR 识别与擦除原字…", "en": "Running offline OCR & text erasure…"},
+    "img_status_translating": {"zh": "图内翻译中 {done}/{total} ({model})…", "en": "Translating {done}/{total} ({model})…"},
+    "img_status_no_text": {"zh": "未检测到可翻译文字（数字/缩写已保留原样）", "en": "No translatable text found (numbers/acronyms preserved)"},
+    "img_status_done": {"zh": "{model} · {n} 块 · OCR {ocr:.0f}ms · 译 {tr:.2f}s", "en": "{model} · {n} boxes · OCR {ocr:.0f}ms · {tr:.2f}s"},
+    "img_status_retrans_block": {"zh": "正在重译该框…", "en": "Retranslating box…"},
 }
 
 

@@ -1,4 +1,4 @@
-"""Standalone CLI speed benchmark for PureTranslate.
+"""Standalone CLI speed benchmark for SciLocalTranslate.
 
 Usage:
     .venv\\Scripts\\python.exe benchmark.py          # benchmark default model
@@ -16,7 +16,7 @@ from app.translator import OllamaTranslator
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="PureTranslate Speed Benchmark")
+    parser = argparse.ArgumentParser(description="SciLocalTranslate Speed Benchmark")
     parser.add_argument("--cpu", action="store_true", help="Force CPU-only inference (num_gpu=0)")
     parser.add_argument("--all", action="store_true", help="Benchmark all installed non-embedding models")
     parser.add_argument("--model", type=str, default="", help="Benchmark a specific model ID")

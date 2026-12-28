@@ -1,3 +1,3 @@
-"""PureTranslate — Local PureRef-style screen, webpage, Zotero & audio translator."""
+"""SciLocalTranslate — 100% local offline scientific, screen, diagram, webpage, Zotero & audio translator."""
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"

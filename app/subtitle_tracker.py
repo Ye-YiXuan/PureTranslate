@@ -209,7 +209,7 @@ def _subtitle_qss(style_mode: str, font_family: str, font_size: int) -> str:
 
 
 class SubtitleOverlayWindow(QWidget):
-    """Cinema/PureRef-grade real-time floating subtitle tracker."""
+    """Real-time floating subtitle tracker."""
 
     reselect_requested = Signal()
     switch_to_audio_requested = Signal()
@@ -658,7 +658,7 @@ class SubtitleOverlayWindow(QWidget):
         self._sub_label.setText(self._bi(f"[追踪出错: {msg[:60]}]", f"[Tracker Error: {msg[:60]}]"))
         self._fit_size()
 
-    # --- PureRef-style Gestures & Context Menu ---
+    # --- Floating Gestures & Context Menu ---
 
     def enterEvent(self, event) -> None:
         self._position_hover_bar()

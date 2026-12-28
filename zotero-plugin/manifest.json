@@ -1,18 +1,18 @@
 {
   "manifest_version": 2,
-  "name": "PureTranslate for Zotero",
-  "version": "0.6.0",
-  "description": "PureRef-style 100% local offline translator for Zotero PDF/EPUB Reader — cross-page stitching, horizontal split compare, multi-model tabs, and zero-CORS Ollama integration.",
+  "name": "SciLocalTranslate for Zotero",
+  "version": "0.7.0",
+  "description": "100% local offline scientific translator for Zotero PDF/EPUB Reader — pre-translation citation filtering, offline MathML formulas, cross-page stitching, horizontal split compare, multi-model tabs, and zero-CORS Ollama integration.",
   "author": "Ye-YiXuan",
-  "homepage_url": "https://github.com/Ye-YiXuan/PureTranslate",
+  "homepage_url": "https://github.com/Ye-YiXuan/SciLocalTranslate",
   "icons": {
     "48": "icons/icon-48.png",
     "96": "icons/icon-96.png"
   },
   "applications": {
     "zotero": {
-      "id": "puretranslate@yeyixuan.github.io",
-      "update_url": "https://raw.githubusercontent.com/Ye-YiXuan/PureTranslate/main/zotero-plugin/update.json",
+      "id": "scilocaltranslate@yeyixuan.github.io",
+      "update_url": "https://raw.githubusercontent.com/Ye-YiXuan/SciLocalTranslate/main/zotero-plugin/update.json",
       "strict_min_version": "7.0",
       "strict_max_version": "11.*"
     }

@@ -12,11 +12,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 from . import __version__
 from .config import AppConfig
 from .history_store import HistoryStore
+from .image_translator import ImageTranslationResult, InPlaceImageTranslator
 from .ocr_engine import LocalOCREngine
 from .rich_academic import strip_citations
 from .translator import OllamaTranslator
@@ -121,7 +122,7 @@ def _parse_openai_translation_request(
 
     req_model = str(body.get("model") or "").strip()
     default_model = config.default_model if config else "hy-mt1.5:1.8b"
-    if not req_model or req_model.lower() in ("auto", "puretranslate", "default"):
+    if not req_model or req_model.lower() in ("auto", "scilocaltranslate", "puretranslate", "default"):
         model_id = default_model
     else:
         model_id = req_model
@@ -130,7 +131,7 @@ def _parse_openai_translation_request(
     default_lang = config.target_lang if config else "auto"
     target_lang = _infer_target_lang(system_text, raw_user, explicit_lang, default_lang)
 
-    req_style = str(body.get("puretranslate_style") or "").strip()
+    req_style = str(body.get("scilocaltranslate_style") or body.get("puretranslate_style") or "").strip()
     style_key = req_style or (config.translation_style if config else "default")
     custom_styles: Optional[Dict[str, str]] = dict(config.custom_styles) if config else {}
 
@@ -149,8 +150,35 @@ def _parse_openai_translation_request(
     return source_text, model_id, target_lang, style_key, custom_styles
 
 
+def _render_result_pil_fallback(result: ImageTranslationResult) -> Image.Image:
+    """Headless Pillow fallback renderer used only when no Qt main-thread renderer is attached."""
+    canvas = result.clean_bg_image.copy()
+    draw = ImageDraw.Draw(canvas)
+    font_candidates = (
+        "C:/Windows/Fonts/msyh.ttc",
+        "C:/Windows/Fonts/simhei.ttf",
+        "C:/Windows/Fonts/segoeui.ttf",
+    )
+    for blk in result.blocks:
+        if blk.skipped or blk.restore_original or not blk.translated_text.strip():
+            continue
+        x0, y0, x1, y1 = [int(round(v)) for v in blk.rect]
+        px = max(10, min(42, int(round(blk.orig_line_height * 0.85))))
+        font = None
+        for fp in font_candidates:
+            try:
+                font = ImageFont.truetype(fp, px)
+                break
+            except Exception:
+                continue
+        if font is None:
+            font = ImageFont.load_default()
+        draw.text((x0 + 1, y0 + 1), blk.translated_text, fill=blk.fg_rgb, font=font)
+    return canvas
+
+
 class LocalOCRBridgeServer:
-    """Local HTTP server providing OCR (/ocr) and OpenAI-compatible translation (/v1/*)."""
+    """Local HTTP server providing OCR (/ocr), in-place image translation (/image_translate), and OpenAI (/v1/*)."""
 
     def __init__(
         self,
@@ -161,6 +189,8 @@ class LocalOCRBridgeServer:
         translator: Optional[OllamaTranslator] = None,
         history: Optional[HistoryStore] = None,
         on_popup_request: Optional[Callable[[str, str, str], None]] = None,
+        image_translator: Optional[InPlaceImageTranslator] = None,
+        render_image_fn: Optional[Callable[[ImageTranslationResult], Image.Image]] = None,
     ) -> None:
         self.ocr_engine = ocr_engine
         self.host = host
@@ -169,6 +199,10 @@ class LocalOCRBridgeServer:
         self.translator = translator
         self.history = history
         self.on_popup_request = on_popup_request
+        self.image_translator = image_translator or (
+            InPlaceImageTranslator(ocr_engine, translator) if translator is not None else None
+        )
+        self.render_image_fn = render_image_fn
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
 
@@ -214,9 +248,10 @@ class LocalOCRBridgeServer:
                         200,
                         {
                             "ok": True,
-                            "service": "puretranslate-bridge",
+                            "service": "scilocaltranslate-bridge",
                             "version": __version__,
                             "openai_gateway": bridge.translator is not None,
+                            "image_translate": bridge.image_translator is not None,
                         },
                     )
                     return
@@ -239,7 +274,7 @@ class LocalOCRBridgeServer:
                                     "id": m,
                                     "object": "model",
                                     "created": now_ts,
-                                    "owned_by": "puretranslate" if m == "auto" else "local",
+                                    "owned_by": "scilocaltranslate" if m == "auto" else "local",
                                 }
                                 for m in models
                             ],
@@ -253,6 +288,9 @@ class LocalOCRBridgeServer:
                 path = urlsplit(self.path).path.rstrip("/") or "/"
                 if path == "/ocr":
                     self._handle_ocr()
+                    return
+                if path == "/image_translate":
+                    self._handle_image_translate()
                     return
                 if path == "/popup":
                     self._handle_popup()
@@ -290,6 +328,62 @@ class LocalOCRBridgeServer:
                     self._send_json(
                         200,
                         {"ok": True, "text": res.text, "elapsed_ms": round(res.elapsed_ms, 1)},
+                    )
+                except Exception as e:
+                    self._send_json(500, {"ok": False, "error": str(e)})
+
+            def _handle_image_translate(self) -> None:
+                if bridge.image_translator is None:
+                    self._send_json(503, {"ok": False, "error": "image translator unavailable"})
+                    return
+                try:
+                    body = self._read_json_body()
+                    b64 = str(body.get("image_base64") or "")
+                    if "," in b64:
+                        b64 = b64.split(",", 1)[1]
+                    if not b64:
+                        self._send_json(400, {"ok": False, "error": "missing image_base64"})
+                        return
+                    img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB")
+                    cfg = bridge.config or AppConfig()
+                    req_model = str(body.get("model") or "").strip()
+                    model_id = (
+                        cfg.default_model
+                        if (not req_model or req_model.lower() in ("auto", "default"))
+                        else req_model
+                    )
+                    target_lang = str(body.get("target_lang") or cfg.target_lang)
+                    preserve_abbr = (
+                        bool(body["preserve_abbreviations"])
+                        if "preserve_abbreviations" in body
+                        else cfg.image_preserve_abbreviations
+                    )
+                    res = bridge.image_translator.translate_image(
+                        image=img,
+                        config=cfg,
+                        model_id=model_id,
+                        target_lang=target_lang,
+                        preserve_abbreviations=preserve_abbr,
+                    )
+                    rendered = (
+                        bridge.render_image_fn(res)
+                        if bridge.render_image_fn is not None
+                        else _render_result_pil_fallback(res)
+                    )
+                    buf = io.BytesIO()
+                    rendered.save(buf, format="PNG")
+                    out_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "image_base64": out_b64,
+                            "model": res.model_id,
+                            "blocks": res.to_metadata_list(),
+                            "ocr_ms": round(res.ocr_ms, 1),
+                            "inpaint_ms": round(res.inpaint_ms, 1),
+                            "translate_ms": round(res.translate_ms, 1),
+                        },
                     )
                 except Exception as e:
                     self._send_json(500, {"ok": False, "error": str(e)})

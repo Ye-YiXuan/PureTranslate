@@ -24,7 +24,8 @@ def main() -> int:
     ocr.load()
     t_load = (time.perf_counter() - t0) * 1000.0
     res = ocr.recognize(img)
-    print(f"   OCR loaded in {t_load:.0f} ms, inference in {res.elapsed_ms:.0f} ms")
+    boxes, cls_ms = ocr.recognize_boxes(img, use_cls=True)
+    print(f"   OCR loaded in {t_load:.0f} ms, inference in {res.elapsed_ms:.0f} ms (cls={cls_ms:.0f} ms, boxes={len(boxes)})")
     print(f"   OCR output: {res.text!r}")
 
     print("\n2) Checking Ollama installed models (read-only, no VRAM usage)...")

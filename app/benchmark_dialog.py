@@ -105,7 +105,7 @@ def run_model_benchmark(
 
 def format_markdown_report(ocr_ms: Optional[float], entries: List[BenchmarkEntry], lang: str = "zh") -> str:
     is_zh = resolve_ui_language(lang) == "zh"
-    lines = ["### PureTranslate 翻译速度测速报告" if is_zh else "### PureTranslate Speed Benchmark Report", ""]
+    lines = ["### SciLocalTranslate 翻译速度测速报告" if is_zh else "### SciLocalTranslate Speed Benchmark Report", ""]
     if ocr_ms is not None:
         lines.append(
             f"- **离线 RapidOCR (CPU)**: `{ocr_ms:.0f} ms`"
@@ -143,7 +143,7 @@ class _BenchSignals(QObject):
 
 
 class BenchmarkDialog(QWidget):
-    """Minimal PureRef-styled translation speed benchmark dialog."""
+    """Minimal translation speed benchmark dialog."""
 
     def __init__(
         self,

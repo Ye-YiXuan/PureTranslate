@@ -4,7 +4,7 @@ setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 echo ================================================
-echo   PureTranslate v0.5.0 - Local Setup
+echo   SciLocalTranslate v0.7.0 - Local Setup
 echo ================================================
 echo.
 
@@ -68,7 +68,7 @@ if %errorlevel%==0 (
     )
 ) else (
     echo [WARN] Ollama not found in PATH. Please install Ollama from https://ollama.com
-    echo        Then pull HY-MT1.5 1.8B and restart PureTranslate.
+    echo        Then pull HY-MT1.5 1.8B and restart SciLocalTranslate.
 )
 
 echo.

@@ -25,7 +25,7 @@ from .popup_window import pick_editorial_font
 
 
 class HistoryDialog(QWidget):
-    """Minimal PureRef-styled local translation history viewer."""
+    """Minimal local translation history viewer."""
 
     reopen_entry_requested = Signal(object)  # HistoryEntry
     limit_changed = Signal(int)
@@ -266,9 +266,9 @@ class HistoryDialog(QWidget):
         total = self._store.count()
         shown = len(self._visible_entries)
         if is_zh:
-            self._status.setText(f"共 {total}/{self._config.history_limit} 条（当前显示 {shown} 条 · 存于 .puretranslate/）")
+            self._status.setText(f"共 {total}/{self._config.history_limit} 条（当前显示 {shown} 条 · 存于 .scilocaltranslate/）")
         else:
-            self._status.setText(f"{total}/{self._config.history_limit} saved ({shown} shown · stored in .puretranslate/)")
+            self._status.setText(f"{total}/{self._config.history_limit} saved ({shown} shown · stored in .scilocaltranslate/)")
 
     def _selected_entry(self) -> Optional[HistoryEntry]:
         row = self._list.currentRow()

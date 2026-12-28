@@ -26,6 +26,8 @@
   "pangu_spacing": true,
   "citation_mode": "hide",
   "render_markdown": true,
+  "image_preserve_abbreviations": true,
+  "image_font_scale": 1.0,
   "opacity": 0.96,
   "subtitle_interval_ms": 450,
   "subtitle_font_size": 20,
@@ -45,6 +47,7 @@
     "clipboard_translate": "Alt+E",
     "realtime_subtitle": "Alt+R",
     "audio_subtitle": "Alt+A",
-    "history": "Alt+H"
+    "history": "Alt+H",
+    "snip_image_translate": ""
   }
 }

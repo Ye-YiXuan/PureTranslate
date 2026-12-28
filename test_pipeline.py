@@ -69,7 +69,7 @@ def test_qt_ui() -> None:
     from PySide6.QtWidgets import QApplication
     from app.ocr_engine import _merge_boxes_to_text
     from app.popup_window import (
-        PureRefImageSticker,
+        FloatingImageSticker,
         SHADOW_MARGIN,
         TranslationPopup,
         clean_model_output,
@@ -120,9 +120,9 @@ def test_qt_ui() -> None:
     assert split_w > para_w + 250, f"Expected horizontal split expansion: {para_w} -> {split_w}"
     popup.set_side_mode(None)
 
-    # Verify independent PureRef screenshot sticker
+    # Verify independent floating screenshot sticker
     sample_img = Image.new("RGB", (320, 140), (245, 245, 245))
-    sticker = PureRefImageSticker(sample_img)
+    sticker = FloatingImageSticker(sample_img)
     assert sticker.width() > 300
     sticker.close()
 
@@ -222,7 +222,7 @@ def test_extension_and_bridge() -> None:
             assert json.loads(r.read())["ok"] is True
         img = Image.new("RGB", (440, 90), (255, 255, 255))
         d = ImageDraw.Draw(img)
-        d.text((16, 28), "PureRef Local Extension OK", fill=(0, 0, 0), font=ImageFont.truetype("C:/Windows/Fonts/msyh.ttc", 22))
+        d.text((16, 28), "SciLocalTranslate Extension OK", fill=(0, 0, 0), font=ImageFont.truetype("C:/Windows/Fonts/msyh.ttc", 22))
         buf = io.BytesIO()
         img.save(buf, format="PNG")
         b64 = base64.b64encode(buf.getvalue()).decode()
@@ -233,7 +233,7 @@ def test_extension_and_bridge() -> None:
         )
         with urllib.request.urlopen(req) as r:
             out = json.loads(r.read())
-        assert out["ok"] and "PureRef" in out["text"], f"Unexpected bridge OCR: {out}"
+        assert out["ok"] and "SciLocal" in out["text"], f"Unexpected bridge OCR: {out}"
         print(f"[PASS] Local OCR bridge verified | text={out['text']!r} ({out['elapsed_ms']}ms)")
     finally:
         srv.stop()
@@ -345,7 +345,7 @@ def test_audio_subtitle() -> None:
     assert sys_custom and "硬科幻中文译制腔" in sys_custom
 
     with tempfile.TemporaryDirectory() as td:
-        hpath = Path(td) / ".puretranslate" / "history.json"
+        hpath = Path(td) / ".scilocaltranslate" / "history.json"
         hs = HistoryStore(path=hpath, limit=50)
         for i in range(60):
             hs.add(f"src {i}", f"tgt {i}", "hy-mt1.5:1.8b", "default")
@@ -434,7 +434,7 @@ def test_openai_gateway_and_zotero() -> None:
             yield "", StreamMetrics(ttft_ms=10.0, total_ms=25.0, tokens=6)
 
     with tempfile.TemporaryDirectory() as td:
-        hstore = HistoryStore(path=pathlib.Path(td) / ".puretranslate" / "history.json", limit=50)
+        hstore = HistoryStore(path=pathlib.Path(td) / ".scilocaltranslate" / "history.json", limit=50)
         popped_calls = []
         srv = LocalOCRBridgeServer(
             LocalOCREngine(),
@@ -507,7 +507,7 @@ def test_openai_gateway_and_zotero() -> None:
         p = zdir / rel
         assert p.exists() and Image.open(p).size == (int(sz), int(sz))
     assert (zdir / "bootstrap.js").exists()
-    assert (zdir / "chrome/content/puretranslate.js").exists()
+    assert (zdir / "chrome/content/scilocaltranslate.js").exists()
 
     xpi_path = build_zotero_xpi()
     assert xpi_path.exists()
@@ -515,7 +515,7 @@ def test_openai_gateway_and_zotero() -> None:
         names = set(zf.namelist())
         assert "manifest.json" in names
         assert "bootstrap.js" in names
-        assert "chrome/content/puretranslate.js" in names
+        assert "chrome/content/scilocaltranslate.js" in names
     print(f"[PASS] OpenAI gateway (/v1/models, /v1/chat/completions SSE+JSON) & Zotero XPI verified ({xpi_path.name})")
 
 
@@ -597,6 +597,166 @@ def test_academic_math_and_citations() -> None:
     print("[PASS] Academic citation filter, Markdown layout, and 2x HiDPI SVG math renderer verified")
 
 
+def test_in_place_image_translation() -> None:
+    import numpy as np
+    from PySide6.QtWidgets import QApplication
+    from app.image_overlay_window import (
+        TranslatedImageWindow,
+        qimage_to_pil,
+        render_translated_qimage,
+    )
+    from app.image_translator import (
+        InPlaceImageTranslator,
+        should_skip_text,
+        wcag_contrast_ratio,
+    )
+
+    # 1. Cross-domain abbreviation, math formula & non-translatable filter checks
+    for skip_case in (
+        "0.85", "100%", "1e-4", "64×64", "(a)", "(6)", "(10)", "Q K V 0.85 100%",
+        "MLP", "DNA", "MRI", "Conv2d", "ResNet-50", "ReLU",
+        "L Dice = 1 - 2 Σ P y + ε", "y1log(pi) + (1 - yi)log(1 - P)", "i ∈ {2, 3, 4}",
+    ):
+        assert should_skip_text(skip_case, "zh", preserve_abbreviations=True), f"Should skip: {skip_case!r}"
+    for keep_case in (
+        "INPUT", "OUTPUT", "Multi-Head Self-Attention", "Feed-Forward Network (FFN)",
+        "Accuracy (%)", "DoubleConv×2", "The definitions of the three loss functions are as follows:",
+    ):
+        assert not should_skip_text(keep_case, "zh", preserve_abbreviations=True), f"Should translate: {keep_case!r}"
+    # Already target language -> skip
+    assert should_skip_text("多头自注意力机制", "zh", preserve_abbreviations=True)
+    # When preserve_abbreviations=False, acronyms become translatable
+    assert not should_skip_text("MLP", "zh", preserve_abbreviations=False)
+
+    # 2. Construct realistic synthetic academic architecture diagram
+    img = Image.new("RGB", (760, 420), (255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    try:
+        f18 = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", 18)
+        f14 = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", 14)
+    except Exception:
+        f18 = f14 = ImageFont.load_default()
+
+    # Gradient top banner (complex background)
+    arr = np.asarray(img).copy()
+    for x in range(80, 680):
+        t = (x - 80) / 600.0
+        arr[14:52, x] = (int(30 + 60 * t), int(58 + 70 * t), int(138 + 80 * t))
+    img = Image.fromarray(arr)
+    draw = ImageDraw.Draw(img)
+    draw.text((250, 22), "Transformer Architecture", fill=(255, 255, 255), font=f18)
+
+    # Blue node (2 lines white text, dark blue border)
+    draw.rounded_rectangle([95, 90, 305, 175], radius=10, fill=(37, 99, 235), outline=(30, 58, 138), width=2)
+    draw.text((120, 106), "Multi-Head\nSelf-Attention", fill=(255, 255, 255), font=f18)
+
+    # Connecting arrow
+    draw.line([305, 132, 395, 132], fill=(51, 65, 85), width=2)
+    draw.polygon([(395, 132), (385, 126), (385, 138)], fill=(51, 65, 85))
+
+    # Gray node (2 lines dark text, slate border)
+    draw.rounded_rectangle([395, 90, 625, 175], radius=10, fill=(241, 245, 249), outline=(100, 116, 139), width=2)
+    draw.text((425, 106), "Feed-Forward\nNetwork (FFN)", fill=(15, 23, 42), font=f18)
+
+    # Duplicate node below to verify translation deduplication
+    draw.rounded_rectangle([95, 215, 305, 295], radius=10, fill=(37, 99, 235), outline=(30, 58, 138), width=2)
+    draw.text((120, 230), "Multi-Head\nSelf-Attention", fill=(255, 255, 255), font=f18)
+
+    # Standalone acronym box + numeric/var line (should remain untouched!)
+    draw.rounded_rectangle([395, 215, 505, 265], radius=8, fill=(254, 243, 199), outline=(217, 119, 6), width=2)
+    draw.text((430, 228), "MLP", fill=(120, 53, 15), font=f18)
+    draw.text((395, 285), "Q   K   V   0.85   100%", fill=(15, 23, 42), font=f14)
+
+    # 90-degree rotated Y-axis label
+    ylbl = Image.new("RGBA", (220, 38), (255, 255, 255, 0))
+    ImageDraw.Draw(ylbl).text((10, 6), "Accuracy (%)", fill=(15, 23, 42, 255), font=f18)
+    yrot = ylbl.rotate(90, expand=True)
+    img.paste(yrot, (20, 100), yrot)
+
+    ocr = LocalOCREngine()
+    translator = OllamaTranslator()
+    engine = InPlaceImageTranslator(ocr, translator)
+    cfg = AppConfig()
+    cfg.target_lang = "zh"
+    cfg.image_preserve_abbreviations = True
+
+    mock_map = {
+        "Transformer Architecture": "Transformer 架构",
+        "Multi-Head Self-Attention": "多头自注意力机制",
+        "Feed-Forward Network (FFN)": "前馈神经网络 (FFN)",
+        "Accuracy (%)": "准确率 (%)",
+    }
+    call_log = []
+
+    def mock_tr(s: str) -> str:
+        call_log.append(s)
+        for k, v in mock_map.items():
+            if k.lower() in s.lower():
+                return v
+        return f"译:{s}"
+
+    res = engine.translate_image(img, cfg, single_translate_fn=mock_tr)
+    active = res.active_blocks()
+    active_texts = [b.source_text for b in active]
+
+    # Assert barrier-aware clustering merged Multi-Head + Self-Attention without merging Feed-Forward
+    mha_blocks = [b for b in active if "Multi-Head" in b.source_text and "Self-Attention" in b.source_text]
+    assert len(mha_blocks) == 2, f"Expected 2 separate MHA nodes, got {active_texts}"
+    assert all("Feed-Forward" not in b.source_text for b in mha_blocks), f"Cross-node merge bug: {active_texts}"
+
+    # Assert deduplication: identical Multi-Head Self-Attention translated only once!
+    assert call_log.count(mha_blocks[0].source_text) == 1, f"Expected deduplicated translation, calls={call_log}"
+
+    # Assert 90-degree rotated Y-axis recognized accurately
+    vert_blocks = [b for b in active if b.is_vertical]
+    assert any("Accuracy" in b.source_text for b in vert_blocks), f"Missing vertical Y-axis block: {active_texts}"
+
+    # Assert MLP & Q K V 0.85 100% were skipped
+    assert not any(b.source_text.strip() == "MLP" for b in active), f"MLP should be preserved: {active_texts}"
+    assert not any("0.85" in b.source_text for b in active), f"Numeric line should be skipped: {active_texts}"
+
+    # Assert diagram border & arrow preservation on clean_bg_image
+    orig_np = np.asarray(img).astype(np.float32)
+    clean_np = np.asarray(res.clean_bg_image).astype(np.float32)
+    arrow_diff = float(np.mean(np.abs(orig_np[131:134, 310:390] - clean_np[131:134, 310:390])))
+    top_border_diff = float(np.mean(np.abs(orig_np[90:92, 115:285] - clean_np[90:92, 115:285])))
+    assert arrow_diff < 1.0, f"Arrow damaged by inpainting: diff={arrow_diff}"
+    assert top_border_diff < 2.0, f"Box border damaged by inpainting: diff={top_border_diff}"
+
+    # Assert WCAG contrast >= 4.5 on every active block
+    for b in active:
+        ratio = wcag_contrast_ratio(b.fg_rgb, b.bg_rgb)
+        assert ratio >= 4.5, f"Low contrast ({ratio:.2f}) on {b.source_text!r}: fg={b.fg_rgb} bg={b.bg_rgb}"
+
+    # Assert QPainter layered rendering + single-block restore restores exact original pixels
+    app = QApplication.instance() or QApplication(sys.argv)
+    qimg = render_translated_qimage(res, font_family="Microsoft YaHei UI", font_scale=1.0)
+    assert qimg.width() == img.width and qimg.height() == img.height
+    rendered_pil = qimage_to_pil(qimg)
+    assert float(np.mean(np.abs(np.asarray(rendered_pil).astype(np.float32) - orig_np))) > 0.5
+
+    target_blk = mha_blocks[0]
+    target_blk.restore_original = True
+    qimg_restored = render_translated_qimage(res, font_family="Microsoft YaHei UI", font_scale=1.0)
+    rest_np = np.asarray(qimage_to_pil(qimg_restored)).astype(np.float32)
+    x0, y0, x1, y1 = [int(v) for v in target_blk.rect]
+    patch_diff = float(np.max(np.abs(rest_np[y0:y1, x0:x1] - orig_np[y0:y1, x0:x1])))
+    assert patch_diff == 0.0, f"Restored block did not match original pixels: max_diff={patch_diff}"
+    target_blk.restore_original = False
+
+    # Smoke-test TranslatedImageWindow creation
+    win = TranslatedImageWindow(img, cfg, ["hy-mt1.5:1.8b"])
+    win.apply_layout_result(res)
+    exported = win.export_clean_qimage()
+    assert exported.width() == img.width and exported.height() == img.height
+    win.close()
+
+    print(
+        f"[PASS] In-place image translation verified | active={len(active)} blocks, "
+        f"dedup_calls={len(call_log)}, ocr={res.ocr_ms:.0f}ms, inpaint={res.inpaint_ms:.0f}ms"
+    )
+
+
 if __name__ == "__main__":
     test_hotkeys()
     test_prompts()
@@ -607,6 +767,7 @@ if __name__ == "__main__":
     test_audio_subtitle()
     test_openai_gateway_and_zotero()
     test_academic_math_and_citations()
+    test_in_place_image_translation()
     if "--with-llm" in sys.argv:
         models = [a for a in sys.argv[1:] if a != "--with-llm"]
         for m in models:

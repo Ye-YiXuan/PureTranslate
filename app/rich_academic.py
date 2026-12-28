@@ -1,7 +1,7 @@
 """Pure-Python offline academic citation filter, Markdown renderer & LaTeX-to-SVG math engine.
 
 Zero external dependencies beyond Python stdlib (rendered at 2x HiDPI via PySide6.QtSvg
-in Desktop QTextBrowser). Mirrors PureTranslate's Zotero/Browser citation & math rules so
+in Desktop QTextBrowser). Mirrors SciLocalTranslate's Zotero/Browser citation & math rules so
 all three clients + the local OpenAI gateway behave consistently.
 """
 from __future__ import annotations

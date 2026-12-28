@@ -1,12 +1,12 @@
-/* PureTranslate for Zotero — PureRef-style local offline translator
+/* SciLocalTranslate for Zotero — 100% local offline scientific translator
  * Compatible with Zotero 7 - 11 (Gecko 115 - 140+)
  * Architecture:
  *  - Pure HTML5 overlay mounted directly inside Zotero's HTML5 reader document (reader.html)
  *    for 100% reliable native drag (with iframe drag-shield), middle-click close, right-click
  *    menu, double-click copy, Ctrl/Alt+Wheel, and 60fps PDF #viewerContainer scroll-following.
  *  - Smart left/right paragraph-side placement + one-click Follow/Free-Float toggle.
- *  - One-click "↗ 窗外" (Pop Out) sends any card (or stitched passage) to PureTranslate Desktop
- *    (127.0.0.1:17432/popup) as a real native Windows borderless PureRef card that can be placed
+ *  - One-click "↗ 窗外" (Pop Out) sends any card (or stitched passage) to SciLocalTranslate Desktop
+ *    (127.0.0.1:17432/popup) as a native Windows borderless floating window that can be placed
  *    anywhere outside Zotero or on a second monitor.
  *  - Cross-page & cross-column PDF selection stitching (+ 续接) with soft-hyphen repair & undo.
  *  - Uses Zotero.HTTP.request with streaming progress to bypass Gecko CORS on local Ollama.
@@ -17,15 +17,15 @@
   const XUL_NS = "http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul";
   const MATHML_NS = "http://www.w3.org/1998/Math/MathML";
   const SVG_NS = "http://www.w3.org/2000/svg";
-  const PREF_PREFIX = "extensions.puretranslate.";
+  const PREF_PREFIX = "extensions.scilocaltranslate.";
   const HOST_ID = "ptz-reader-host";
   const STYLE_ID = "ptz-reader-style";
   const LEGACY_HOST_ID = "puretranslate-zotero-host";
   const LEGACY_STYLE_ID = "puretranslate-zotero-style";
   const LEGACY_POPUPSET_ID = "puretranslate-zotero-popupset";
-  const MENU_ITEM_ID = "puretranslate-zotero-itemmenu-translate";
-  const POPUP_BTN_CLASS = "puretranslate-zotero-popup-btn";
-  const TOOLBAR_BTN_CLASS = "puretranslate-zotero-toolbar-btn";
+  const MENU_ITEM_ID = "scilocaltranslate-zotero-itemmenu-translate";
+  const POPUP_BTN_CLASS = "scilocaltranslate-zotero-popup-btn";
+  const TOOLBAR_BTN_CLASS = "scilocaltranslate-zotero-toolbar-btn";
 
   const DEFAULTS = {
     ollamaUrl: "http://127.0.0.1:11434",
@@ -55,7 +55,7 @@
     light: { zh: "温润纸白", en: "Warm Paper", dark: false, bg: "#fafaf8", border: "rgba(15,23,42,0.14)", text: "#181a1e", muted: "#7a808d", sideBg: "rgba(15,23,42,0.025)" },
     pure:  { zh: "纯白极简", en: "Pure White", dark: false, bg: "#ffffff", border: "rgba(15,23,42,0.13)", text: "#111827", muted: "#6b7280", sideBg: "rgba(248,250,252,0.9)" },
     sepia: { zh: "护眼米黄", en: "Warm Sepia", dark: false, bg: "#f7f1e3", border: "rgba(120,96,62,0.22)", text: "#3b2f23", muted: "#8a7965", sideBg: "rgba(239,231,212,0.75)" },
-    dark:  { zh: "PureRef 暗灰", en: "PureRef Dark", dark: true, bg: "#202124", border: "rgba(255,255,255,0.14)", text: "#eaedf2", muted: "#9aa0a6", sideBg: "rgba(255,255,255,0.03)" },
+    dark:  { zh: "炭灰暗色", en: "Charcoal Dark", dark: true, bg: "#202124", border: "rgba(255,255,255,0.14)", text: "#eaedf2", muted: "#9aa0a6", sideBg: "rgba(255,255,255,0.03)" },
     oled:  { zh: "深夜纯黑", en: "Midnight Black", dark: true, bg: "#101114", border: "rgba(255,255,255,0.16)", text: "#f1f5f9", muted: "#94a3b8", sideBg: "rgba(255,255,255,0.025)" },
   };
 
@@ -1321,7 +1321,7 @@
         model,
         stream: true,
         target_lang: targetLang,
-        puretranslate_style: style,
+        scilocaltranslate_style: style,
         cpu_only: cpuOnly,
         messages: [{ role: "user", content: text }],
       };
@@ -2688,7 +2688,7 @@
       const cfg = getSettings();
       const models = this.manager.getModels(cfg.model);
       const items = [
-        { header: `PureTranslate · ${cfg.model}` },
+        { header: `SciLocalTranslate · ${cfg.model}` },
         {
           label: t("🎨 外观与排版自定义（字体/行距/字距）…", "🎨 Appearance & Typography…"),
           onClick: () => this.openAppearanceDialog(),
@@ -2712,7 +2712,7 @@
           label:
             cfg.theme === "dark"
               ? t("切换浅色纸张主题", "Switch to Warm Paper Theme")
-              : t("切换深色 PureRef 主题", "Switch to Dark Charcoal Theme"),
+              : t("切换炭灰暗色主题", "Switch to Charcoal Dark Theme"),
           onClick: () => {
             setPref("theme", cfg.theme === "dark" ? "light" : "dark");
             this.manager.syncAllAppearance();
@@ -2885,7 +2885,7 @@
       });
 
       this.btnPopOut = o.el("button", "ptz-pill-btn", t("↗ 窗外", "↗ Pop"));
-      this.btnPopOut.title = t("弹出为桌面独立 PureRef 浮窗（可拖到 Zotero 窗外/副屏）", "Pop out to native desktop PureRef card");
+      this.btnPopOut.title = t("弹出为桌面独立浮窗（可拖到 Zotero 窗外/副屏）", "Pop out to native desktop floating window");
       this.btnPopOut.addEventListener("click", async (e) => {
         e.stopPropagation();
         const payloadText = this._effectiveSourceText();
@@ -2893,7 +2893,7 @@
         if (ok) {
           this.overlay.closeCard(this);
         } else {
-          this.showToast(t("请先启动桌面端 PureTranslate (start.vbs)", "Start PureTranslate Desktop first"));
+          this.showToast(t("请先启动桌面端 SciLocalTranslate (start.vbs)", "Start SciLocalTranslate Desktop first"));
         }
       });
 
@@ -3367,8 +3367,8 @@
         if (err && err.name === "AbortError") return;
         this._renderParagraphs(
           t(
-            `无法连接本地翻译服务 (${cfg.ollamaUrl})\n请确认 Ollama 或 PureTranslate 已启动。\n\n详情: ${err.message || err}`,
-            `Cannot reach local translator (${cfg.ollamaUrl})\nEnsure Ollama or PureTranslate is running.\n\nDetails: ${err.message || err}`
+            `无法连接本地翻译服务 (${cfg.ollamaUrl})\n请确认 Ollama 或 SciLocalTranslate 已启动。\n\n详情: ${err.message || err}`,
+            `Cannot reach local translator (${cfg.ollamaUrl})\nEnsure Ollama or SciLocalTranslate is running.\n\nDetails: ${err.message || err}`
           ),
           true
         );
@@ -3567,7 +3567,7 @@
         { passive: false }
       );
 
-      // Right-click PureRef context menu
+      // Right-click context menu
       this.root.addEventListener("contextmenu", (e) => {
         if (((e.target && e.target.tagName) || "").toLowerCase() === "textarea") return;
         e.preventDefault();
@@ -3682,7 +3682,7 @@
           onClick: async () => {
             const ok = await sendToDesktopPopup(this.sourceText, this.activeModel, this.activeStyle);
             if (ok) this.overlay.closeCard(this);
-            else this.showToast(t("请先启动桌面端 PureTranslate (start.vbs)", "Start PureTranslate Desktop first"));
+            else this.showToast(t("请先启动桌面端 SciLocalTranslate (start.vbs)", "Start SciLocalTranslate Desktop first"));
           },
         },
         {
@@ -3761,7 +3761,7 @@
         label:
           cfg.theme === "dark"
             ? t("切换浅色纸张主题", "Switch to Warm Paper Theme")
-            : t("切换深色 PureRef 主题", "Switch to Dark Charcoal Theme"),
+            : t("切换炭灰暗色主题", "Switch to Charcoal Dark Theme"),
         onClick: () => {
           setPref("theme", cfg.theme === "dark" ? "light" : "dark");
           this.overlay.manager.syncAllAppearance();
@@ -3804,9 +3804,9 @@
     }
   }
 
-  class PureTranslateManager {
+  class SciLocalTranslateManager {
     constructor() {
-      this.pluginID = typeof pluginID !== "undefined" ? pluginID : "puretranslate@yeyixuan.github.io";
+      this.pluginID = typeof pluginID !== "undefined" ? pluginID : "scilocaltranslate@yeyixuan.github.io";
       this.readers = new Map(); // readerDoc -> ReaderOverlay
       this.mainWindows = new Set();
       this.installedModels = [];
@@ -3859,10 +3859,10 @@
       const input = { value: cur };
       const ok = svc.prompt.prompt(
         win,
-        "PureTranslate",
+        "SciLocalTranslate",
         t(
-          "请输入本地 Ollama 地址（默认 http://127.0.0.1:11434）或 PureTranslate 网关（http://127.0.0.1:17432/v1）：",
-          "Enter local Ollama URL (default http://127.0.0.1:11434) or PureTranslate Gateway (http://127.0.0.1:17432/v1):"
+          "请输入本地 Ollama 地址（默认 http://127.0.0.1:11434）或 SciLocalTranslate 网关（http://127.0.0.1:17432/v1）：",
+          "Enter local Ollama URL (default http://127.0.0.1:11434) or SciLocalTranslate Gateway (http://127.0.0.1:17432/v1):"
         ),
         input,
         null,
@@ -3888,7 +3888,7 @@
         if (!parts.length) return;
         const text = parts.join("\n\n");
         const cfg = getSettings();
-        // Prefer real desktop PureRef popup when PureTranslate Desktop is running
+        // Prefer native desktop floating popup when SciLocalTranslate Desktop is running
         const popped = await sendToDesktopPopup(text, cfg.model, cfg.style);
         if (popped) return;
         // Fallback: open inside any open reader overlay if available
@@ -3898,8 +3898,8 @@
         } else if (Zotero.alert) {
           Zotero.alert(
             win,
-            "PureTranslate",
-            t("请先打开任意 PDF 标签页，或启动 PureTranslate 桌面端后再翻译文献摘要。", "Open a PDF tab or launch PureTranslate Desktop to translate abstracts.")
+            "SciLocalTranslate",
+            t("请先打开任意 PDF 标签页，或启动 SciLocalTranslate 桌面端后再翻译文献摘要。", "Open a PDF tab or launch SciLocalTranslate Desktop to translate abstracts.")
           );
         }
       } catch (err) {
@@ -3936,7 +3936,7 @@
             ? doc.createXULElement("menuitem")
             : doc.createElementNS(XUL_NS, "menuitem");
           mi.id = MENU_ITEM_ID;
-          mi.setAttribute("label", t("PureTranslate: 翻译标题与摘要", "PureTranslate: Translate Title & Abstract"));
+          mi.setAttribute("label", t("SciLocalTranslate: 翻译标题与摘要", "SciLocalTranslate: Translate Title & Abstract"));
           mi.addEventListener("command", () => this.translateSelectedItem(win));
           itemMenu.appendChild(mi);
         }
@@ -3995,17 +3995,17 @@
           const btn = doc.createElement("button");
           btn.type = "button";
           btn.className = POPUP_BTN_CLASS;
-          btn.textContent = t("译", "PT");
-          btn.title = t("PureTranslate 本地翻译", "Translate with PureTranslate");
+          btn.textContent = t("译", "SLT");
+          btn.title = t("SciLocalTranslate 本地翻译", "Translate with SciLocalTranslate");
           btn.style.cssText =
             "border:none;border-radius:6px;padding:3px 9px;margin:2px 4px;cursor:pointer;" +
-            "background:#0284c7;color:#fff;font-size:12px;font-weight:600;line-height:1.4;" +
+            "background:linear-gradient(135deg,#1d4ed8,#0284c7);color:#fff;font-size:12px;font-weight:600;line-height:1.4;" +
             "font-family:'HarmonyOS Sans SC','Microsoft YaHei UI',sans-serif;";
           btn.addEventListener("mouseenter", () => {
-            btn.style.background = "#0369a1";
+            btn.style.background = "linear-gradient(135deg,#1e40af,#0369a1)";
           });
           btn.addEventListener("mouseleave", () => {
-            btn.style.background = "#0284c7";
+            btn.style.background = "linear-gradient(135deg,#1d4ed8,#0284c7)";
           });
           btn.addEventListener("mousedown", (ev) => ev.stopPropagation());
           btn.addEventListener("click", (ev) => {
@@ -4042,11 +4042,11 @@
           const btn = doc.createElement("button");
           btn.type = "button";
           btn.className = `toolbar-button ${TOOLBAR_BTN_CLASS}`;
-          btn.textContent = t("译", "PT");
-          btn.title = t("PureTranslate 本地翻译设置", "PureTranslate Settings");
+          btn.textContent = t("译", "SLT");
+          btn.title = t("SciLocalTranslate 本地翻译设置", "SciLocalTranslate Settings");
           btn.style.cssText =
             "border:none;border-radius:5px;padding:2px 8px;margin:0 4px;cursor:pointer;" +
-            "background:#0284c7;color:#fff;font-size:12px;font-weight:600;line-height:1.45;" +
+            "background:linear-gradient(135deg,#1d4ed8,#0284c7);color:#fff;font-size:12px;font-weight:600;line-height:1.45;" +
             "font-family:'HarmonyOS Sans SC','Microsoft YaHei UI',sans-serif;";
           btn.addEventListener("click", (ev) => {
             ev.preventDefault();
@@ -4091,5 +4091,5 @@
     }
   }
 
-  Zotero.PureTranslate = new PureTranslateManager();
+  Zotero.SciLocalTranslate = new SciLocalTranslateManager();
 })();

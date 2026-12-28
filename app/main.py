@@ -18,9 +18,11 @@ from .history_dialog import HistoryDialog
 from .history_store import HistoryEntry, HistoryStore
 from .hotkeys import WinHotkeyFilter
 from .i18n import tr
+from .image_overlay_window import TranslatedImageWindow, qimage_to_pil, render_translated_qimage
+from .image_translator import ImageTranslationResult, InPlaceImageTranslator, translate_image_blocks
 from .local_bridge import LocalOCRBridgeServer
 from .ocr_engine import LocalOCREngine
-from .popup_window import TranslationPopup
+from .popup_window import TranslationPopup, pick_editorial_font
 from .rich_academic import strip_citations
 from .snip_overlay import MultiScreenSnipper
 from .subtitle_tracker import SubtitleOverlayWindow
@@ -28,6 +30,11 @@ from .translator import OllamaTranslator, StreamMetrics
 
 
 def make_tray_icon() -> QIcon:
+    icon_path = CONFIG_PATH.parent / "app" / "assets" / "icon.png"
+    if icon_path.exists():
+        ico = QIcon(str(icon_path))
+        if not ico.isNull():
+            return ico
     pix = QPixmap(64, 64)
     pix.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pix)
@@ -50,6 +57,11 @@ class WorkerSignals(QObject):
     models_loaded = Signal(list)
     vram_unloaded = Signal(object, int)             # (popup, count)
     external_popup_requested = Signal(str, str, str)  # (text, model, style)
+    img_layout_ready = Signal(int, object)          # (img_req_id, ImageTranslationResult)
+    img_progress = Signal(int, int, int)            # (img_req_id, done, total)
+    img_done = Signal(int, object)                  # (img_req_id, ImageTranslationResult)
+    img_error = Signal(int, str)                    # (img_req_id, err_msg)
+    bridge_render_requested = Signal(object, object, object)  # (result, out_box, evt)
 
 
 class ScreenTranslatorController(QObject):
@@ -66,6 +78,7 @@ class ScreenTranslatorController(QObject):
             openai_api_key=self.config.openai_api_key,
         )
         self.signals = WorkerSignals()
+        self.image_translator = InPlaceImageTranslator(self.ocr, self.translator)
         self.ocr_bridge = LocalOCRBridgeServer(
             self.ocr,
             config=self.config,
@@ -74,6 +87,8 @@ class ScreenTranslatorController(QObject):
             on_popup_request=lambda text, model, style: self.signals.external_popup_requested.emit(
                 text, model, style
             ),
+            image_translator=self.image_translator,
+            render_image_fn=self._render_image_on_main_thread,
         )
         self.ocr_bridge.start()
         self.snipper = MultiScreenSnipper()
@@ -81,6 +96,7 @@ class ScreenTranslatorController(QObject):
 
         self._installed_models: List[str] = []
         self._popups: List[TranslationPopup] = []
+        self._image_windows: List[TranslatedImageWindow] = []
         self._reusable_popup: Optional[TranslationPopup] = None
         self._subtitle_win: Optional[SubtitleOverlayWindow] = None
         self._audio_sub_win: Optional[AudioSubtitleWindow] = None
@@ -88,11 +104,14 @@ class ScreenTranslatorController(QObject):
         self._appearance_win: Optional[AppearanceDialog] = None
         self._history_win: Optional[HistoryDialog] = None
 
-        self._mode = "translate"  # "translate" | "ocr_only" | "subtitle"
+        self._mode = "translate"  # "translate" | "image_inplace" | "ocr_only" | "subtitle"
         self._req_counter = 0
         self._req_lock = threading.Lock()
         self._req_to_popup: Dict[int, TranslationPopup] = {}
         self._popup_active_req: Dict[int, int] = {}  # id(popup) -> latest req_id
+        self._img_req_counter = 0
+        self._img_req_to_win: Dict[int, TranslatedImageWindow] = {}
+        self._win_active_req: Dict[int, int] = {}    # id(win) -> latest img_req_id
 
         self._bind_signals()
         self._setup_tray()
@@ -106,6 +125,7 @@ class ScreenTranslatorController(QObject):
         popup.retranslate_requested.connect(self._on_retranslate_text)
         popup.retranslate_image_requested.connect(self._on_retranslate_image)
         popup.extract_latex_requested.connect(self._on_extract_latex_image)
+        popup.image_translate_requested.connect(self._on_popup_image_translate)
         popup.unload_vram_requested.connect(self._on_unload_vram)
         popup.benchmark_requested.connect(self.open_benchmark)
         popup.appearance_requested.connect(self.open_appearance)
@@ -133,7 +153,7 @@ class ScreenTranslatorController(QObject):
         return popup
 
     def _bind_signals(self) -> None:
-        self.snipper.captured.connect(self._on_region_captured)
+        self.snipper.captured_with_mode.connect(self._on_region_captured)
         self.signals.ocr_done.connect(self._on_ocr_done)
         self.signals.chunk_ready.connect(self._on_chunk_ready)
         self.signals.translation_done.connect(self._on_translation_done)
@@ -141,6 +161,11 @@ class ScreenTranslatorController(QObject):
         self.signals.models_loaded.connect(self._on_models_loaded)
         self.signals.vram_unloaded.connect(self._on_vram_unloaded)
         self.signals.external_popup_requested.connect(self._on_external_popup_requested)
+        self.signals.img_layout_ready.connect(self._on_img_layout_ready)
+        self.signals.img_progress.connect(self._on_img_progress)
+        self.signals.img_done.connect(self._on_img_done)
+        self.signals.img_error.connect(self._on_img_error)
+        self.signals.bridge_render_requested.connect(self._on_bridge_render_requested)
 
     def _t(self, key: str, **kwargs) -> str:
         return tr(key, self.config.ui_language, **kwargs)
@@ -159,6 +184,10 @@ class ScreenTranslatorController(QObject):
         act_snip = QAction(self._t("menu_snip_translate", hk=hk["snip_translate"]), menu)
         act_snip.triggered.connect(self.start_snip_translate)
         menu.addAction(act_snip)
+
+        act_img_snip = QAction(self._t("menu_snip_image_trans"), menu)
+        act_img_snip.triggered.connect(self.start_snip_image_translate)
+        menu.addAction(act_img_snip)
 
         act_audio = QAction(self._t("menu_audio_sub", hk=hk.get("audio_subtitle", "Alt+A")), menu)
         act_audio.triggered.connect(self.start_audio_subtitle)
@@ -344,9 +373,17 @@ class ScreenTranslatorController(QObject):
             except Exception:
                 pass
         self._popups.clear()
+        for w in list(self._image_windows):
+            try:
+                w.close()
+            except Exception:
+                pass
+        self._image_windows.clear()
         self._reusable_popup = None
         self._req_to_popup.clear()
         self._popup_active_req.clear()
+        self._img_req_to_win.clear()
+        self._win_active_req.clear()
 
     def _on_pin_changed(self, popup: TranslationPopup, pinned: bool) -> None:
         if pinned and popup is self._reusable_popup:
@@ -368,6 +405,8 @@ class ScreenTranslatorController(QObject):
     def _sync_all_popups_settings(self) -> None:
         for p in self._popups:
             p.sync_from_config(self._installed_models)
+        for w in self._image_windows:
+            w.sync_from_config(self._installed_models)
 
     def _register_hotkeys(self) -> None:
         self.app.installNativeEventFilter(self.hotkey_filter)
@@ -388,6 +427,9 @@ class ScreenTranslatorController(QObject):
                 self.open_history,
             ),
         ]
+        img_hk = (self.config.hotkeys.get("snip_image_translate") or "").strip()
+        if img_hk:
+            results.append(self.hotkey_filter.register(img_hk, self.start_snip_image_translate))
         failed = [msg for ok, msg in results if not ok]
         if failed:
             self.tray.showMessage(self._t("hotkey_warn_title"), "\n".join(failed), QSystemTrayIcon.MessageIcon.Warning, 4000)
@@ -424,6 +466,8 @@ class ScreenTranslatorController(QObject):
         self._installed_models = models
         for p in self._popups:
             p.sync_from_config(models)
+        for w in self._image_windows:
+            w.sync_from_config(models)
         if self._subtitle_win is not None:
             self._subtitle_win.set_installed_models(models)
         if self._audio_sub_win is not None:
@@ -457,7 +501,31 @@ class ScreenTranslatorController(QObject):
         self._mode = "translate"
         if self._reusable_popup is not None and not self._reusable_popup.is_pinned:
             self._reusable_popup.hide()
-        self.snipper.start(self._t("hint_snip_translate"))
+        self.snipper.start(
+            self._t("hint_snip_translate"),
+            allow_mode_toggle=True,
+            initial_mode="text",
+            mode_labels=(
+                self._t("snip_mode_text"),
+                self._t("snip_mode_image"),
+                self._t("snip_mode_tab_hint"),
+            ),
+        )
+
+    def start_snip_image_translate(self) -> None:
+        self._mode = "image_inplace"
+        if self._reusable_popup is not None and not self._reusable_popup.is_pinned:
+            self._reusable_popup.hide()
+        self.snipper.start(
+            self._t("hint_snip_image"),
+            allow_mode_toggle=True,
+            initial_mode="image_inplace",
+            mode_labels=(
+                self._t("snip_mode_text"),
+                self._t("snip_mode_image"),
+                self._t("snip_mode_tab_hint"),
+            ),
+        )
 
     def start_snip_ocr(self) -> None:
         self._mode = "ocr_only"
@@ -527,7 +595,7 @@ class ScreenTranslatorController(QObject):
         popup.show_for_rect(None)
         self._start_text_translation(popup, text, ocr_ms=0.0)
 
-    def _on_region_captured(self, image: Image.Image, snip_rect: QRect) -> None:
+    def _on_region_captured(self, image: Image.Image, snip_rect: QRect, snip_mode: str = "text") -> None:
         if self._mode == "subtitle":
             if self._subtitle_win is None:
                 self._subtitle_win = SubtitleOverlayWindow(
@@ -538,6 +606,10 @@ class ScreenTranslatorController(QObject):
                 self._subtitle_win.settings_changed.connect(self._sync_all_popups_settings)
             self._subtitle_win.set_installed_models(self._installed_models)
             self._subtitle_win.start_tracking(snip_rect)
+            return
+
+        if self._mode == "image_inplace" or (self._mode == "translate" and snip_mode == "image_inplace"):
+            self._launch_image_translation(image, anchor_rect=snip_rect)
             return
 
         popup = self._acquire_popup_for_new_capture(auto_pin=self.config.auto_pin)
@@ -606,6 +678,293 @@ class ScreenTranslatorController(QObject):
             args=(req_id, popup.last_image, vlm_model, True),
             daemon=True,
         ).start()
+
+    # --- In-Place Image Translation Pipeline & Interactive Sticker ---
+
+    def _alloc_img_request(self, win: TranslatedImageWindow) -> int:
+        with self._req_lock:
+            self._img_req_counter += 1
+            rid = self._img_req_counter
+            self._img_req_to_win[rid] = win
+            self._win_active_req[id(win)] = rid
+            return rid
+
+    def _is_img_stale(self, req_id: int) -> bool:
+        with self._req_lock:
+            win = self._img_req_to_win.get(req_id)
+            if win is None:
+                return True
+            return self._win_active_req.get(id(win)) != req_id
+
+    def _win_for_img_req(self, req_id: int) -> Optional[TranslatedImageWindow]:
+        with self._req_lock:
+            win = self._img_req_to_win.get(req_id)
+            if win is None or self._win_active_req.get(id(win)) != req_id:
+                return None
+            return win
+
+    def _on_popup_image_translate(self, popup: TranslationPopup) -> None:
+        img = popup.last_image
+        if img is None:
+            return
+        anchor = popup.last_snip_rect or popup.frameGeometry()
+        # Auto-hide the original text card so the translated image sticker stays clean & unobstructed
+        popup.hide()
+        self._launch_image_translation(img, anchor_rect=anchor)
+
+    def _launch_image_translation(self, image: Image.Image, anchor_rect: Optional[QRect] = None) -> None:
+        win = TranslatedImageWindow(
+            image=image,
+            config=self.config,
+            installed_models=self._installed_models,
+            anchor_rect=anchor_rect,
+        )
+        win.retranslate_model_requested.connect(self._on_img_retranslate_model)
+        win.retranslate_block_requested.connect(self._on_img_retranslate_block)
+        win.toggle_abbreviations_requested.connect(self._on_img_toggle_abbreviations)
+        win.open_vlm_card_requested.connect(self._on_img_to_vlm_card)
+        win.open_text_card_requested.connect(self._on_img_to_text_card)
+        win.closed_by_user.connect(self._on_img_window_closed)
+        self._image_windows.append(win)
+        win.show()
+        win.raise_()
+        win.activateWindow()
+        win.set_progress(self._t("img_status_ocr"))
+
+        req_id = self._alloc_img_request(win)
+        threading.Thread(
+            target=self._run_full_image_translate,
+            args=(req_id, image, self.config.default_model),
+            daemon=True,
+        ).start()
+
+    def _run_full_image_translate(self, req_id: int, image: Image.Image, model_id: str) -> None:
+        try:
+            res = self.image_translator.translate_image(
+                image=image,
+                config=self.config,
+                model_id=model_id,
+                should_cancel=lambda: self._is_img_stale(req_id),
+                on_layout_ready=lambda layout_res: (
+                    None if self._is_img_stale(req_id) else self.signals.img_layout_ready.emit(req_id, layout_res)
+                ),
+                on_progress=lambda done, total: (
+                    None if self._is_img_stale(req_id) else self.signals.img_progress.emit(req_id, done, total)
+                ),
+            )
+            if not self._is_img_stale(req_id):
+                self.signals.img_done.emit(req_id, res)
+        except Exception as e:
+            if not self._is_img_stale(req_id):
+                self.signals.img_error.emit(req_id, self._t("err_pipeline_failed", err=e))
+
+    def _on_img_retranslate_model(self, win: TranslatedImageWindow, model_id: str) -> None:
+        self.config.default_model = model_id
+        self.config.save()
+        self._sync_all_popups_settings()
+        res = win.result
+        for b in res.blocks:
+            if not b.skipped:
+                b.translated_text = ""
+                b.restore_original = False
+                b.user_edited = False
+        win.refresh_rendered_blocks()
+        active_n = len(res.active_blocks())
+        win.set_progress(self._t("img_status_translating", done=0, total=max(1, active_n), model=model_id))
+
+        req_id = self._alloc_img_request(win)
+
+        def job():
+            try:
+                self.image_translator.translate_prepared(
+                    result=res,
+                    config=self.config,
+                    model_id=model_id,
+                    should_cancel=lambda: self._is_img_stale(req_id),
+                    on_progress=lambda done, total: (
+                        None if self._is_img_stale(req_id) else self.signals.img_progress.emit(req_id, done, total)
+                    ),
+                )
+                if not self._is_img_stale(req_id):
+                    self.signals.img_done.emit(req_id, res)
+            except Exception as e:
+                if not self._is_img_stale(req_id):
+                    self.signals.img_error.emit(req_id, self._t("err_ollama_failed", err=e))
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def _on_img_retranslate_block(self, win: TranslatedImageWindow, block_id: int) -> None:
+        res = win.result
+        target = next((b for b in res.blocks if b.block_id == block_id), None)
+        if target is None:
+            return
+        target.restore_original = False
+        target.user_edited = False
+        win.set_progress(self._t("img_status_retrans_block"))
+        req_id = self._alloc_img_request(win)
+        model_id = res.model_id or self.config.default_model
+
+        def job():
+            try:
+                translate_image_blocks(
+                    blocks=[target],
+                    translator=self.translator,
+                    model_id=model_id,
+                    target_lang=self.config.target_lang,
+                    cpu_only=self.config.cpu_only,
+                    keep_alive=self.config.keep_alive,
+                    glossary=self.config.glossary,
+                    translation_style=self.config.translation_style,
+                    custom_styles=self.config.custom_styles,
+                    preserve_abbreviations=self.config.image_preserve_abbreviations,
+                    should_cancel=lambda: self._is_img_stale(req_id),
+                )
+                if not self._is_img_stale(req_id):
+                    self.signals.img_done.emit(req_id, res)
+            except Exception as e:
+                if not self._is_img_stale(req_id):
+                    self.signals.img_error.emit(req_id, self._t("err_ollama_failed", err=e))
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def _on_img_toggle_abbreviations(self, win: TranslatedImageWindow, preserve_abbr: bool) -> None:
+        self.config.image_preserve_abbreviations = preserve_abbr
+        self.config.save()
+        win.set_progress(self._t("img_status_ocr"))
+        req_id = self._alloc_img_request(win)
+        model_id = win.result.model_id or self.config.default_model
+        threading.Thread(
+            target=self._run_full_image_translate,
+            args=(req_id, win.source_image, model_id),
+            daemon=True,
+        ).start()
+
+    def _on_img_to_vlm_card(self, image: Image.Image) -> None:
+        popup = self._acquire_popup_for_new_capture(auto_pin=True)
+        popup.reset_compare_cache()
+        popup.set_snip_image(image)
+        popup.set_source_text(self._t("vlm_src_placeholder"), show_panel=False)
+        popup.clear_translation(self._t("status_vlm_formula"))
+        popup.show_for_rect(None)
+        req_id = self._alloc_request(popup)
+        vlm_model = self._pick_vlm_model()
+        popup.set_active_model(vlm_model)
+        threading.Thread(
+            target=self._run_vlm_translate,
+            args=(req_id, image, vlm_model, False),
+            daemon=True,
+        ).start()
+
+    def _on_img_to_text_card(self, image: Image.Image, combined_text: str) -> None:
+        popup = self._acquire_popup_for_new_capture(auto_pin=True)
+        popup.reset_compare_cache()
+        popup.set_snip_image(image)
+        popup.set_source_text(combined_text, show_panel=False)
+        popup.clear_translation()
+        popup.show_for_rect(None)
+        if combined_text.strip():
+            self._start_text_translation(popup, combined_text, ocr_ms=0.0)
+        else:
+            popup.set_status(self._t("status_no_text"))
+
+    def _on_img_window_closed(self, win: TranslatedImageWindow) -> None:
+        if win in self._image_windows:
+            self._image_windows.remove(win)
+        with self._req_lock:
+            self._win_active_req.pop(id(win), None)
+            for rid, w in list(self._img_req_to_win.items()):
+                if w is win:
+                    self._img_req_to_win.pop(rid, None)
+
+    def _on_img_layout_ready(self, req_id: int, res: ImageTranslationResult) -> None:
+        win = self._win_for_img_req(req_id)
+        if win is None:
+            return
+        win.apply_layout_result(res)
+        active = res.active_blocks()
+        if not active:
+            win.set_progress("")
+            win.show_toast(self._t("img_status_no_text"), 2600)
+        else:
+            win.set_progress(
+                self._t("img_status_translating", done=0, total=len(active), model=self.config.default_model)
+            )
+
+    def _on_img_progress(self, req_id: int, done: int, total: int) -> None:
+        win = self._win_for_img_req(req_id)
+        if win is None:
+            return
+        win.refresh_rendered_blocks()
+        win.set_progress(
+            self._t("img_status_translating", done=done, total=total, model=win.result.model_id or self.config.default_model)
+        )
+
+    def _on_img_done(self, req_id: int, res: ImageTranslationResult) -> None:
+        win = self._win_for_img_req(req_id)
+        if win is None:
+            return
+        win.refresh_rendered_blocks()
+        active = res.active_blocks()
+        if active:
+            summary = self._t(
+                "img_status_done",
+                model=res.model_id or self.config.default_model,
+                n=len(active),
+                ocr=res.ocr_ms,
+                tr=res.translate_ms / 1000.0,
+            )
+            win.set_progress("")
+            win.show_toast(summary, 2400)
+            src_joined = "\n".join(b.source_text for b in active if b.source_text)
+            tr_joined = "\n".join(b.translated_text for b in active if b.translated_text)
+            if tr_joined:
+                self.history.add(
+                    source=src_joined,
+                    translation=tr_joined,
+                    model=res.model_id or self.config.default_model,
+                    style=self.config.translation_style,
+                    kind="image_inplace",
+                )
+                if self._history_win is not None and self._history_win.isVisible():
+                    self._history_win.refresh_list()
+        else:
+            win.set_progress("")
+
+    def _on_img_error(self, req_id: int, err: str) -> None:
+        win = self._win_for_img_req(req_id)
+        if win is None:
+            return
+        win.set_progress("")
+        win.show_toast(err, 3200)
+
+    def _render_image_on_main_thread(self, res: ImageTranslationResult) -> Image.Image:
+        """Thread-safe dispatch to composite QPainter output on Qt GUI thread for local bridge."""
+        holder: Dict[str, object] = {}
+        evt = threading.Event()
+        self.signals.bridge_render_requested.emit(res, holder, evt)
+        evt.wait(timeout=10.0)
+        img = holder.get("image")
+        return img if isinstance(img, Image.Image) else res.clean_bg_image
+
+    def _on_bridge_render_requested(
+        self,
+        res: ImageTranslationResult,
+        holder: dict,
+        evt: threading.Event,
+    ) -> None:
+        try:
+            qimg = render_translated_qimage(
+                res,
+                font_family=pick_editorial_font(self.config.font_family),
+                font_scale=self.config.image_font_scale,
+                show_original=False,
+                highlight_block_id=None,
+            )
+            holder["image"] = qimage_to_pil(qimg)
+        except Exception:
+            holder["image"] = res.clean_bg_image
+        finally:
+            evt.set()
 
     def _start_text_translation(self, popup: TranslationPopup, text: str, ocr_ms: float) -> None:
         req_id = self._alloc_request(popup)
@@ -789,6 +1148,7 @@ def main() -> int:
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
     app = QApplication(sys.argv)
+    app.setWindowIcon(make_tray_icon())
     app.setQuitOnLastWindowClosed(False)
     controller = ScreenTranslatorController(app)
     app._controller = controller

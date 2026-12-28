@@ -65,7 +65,10 @@ def discover_whisper_models(extra_dir: str = "") -> Dict[str, str]:
     search_roots: List[Path] = []
     if extra_dir:
         search_roots.append(Path(extra_dir))
-    env_dir = os.environ.get("PURETRANSLATE_WHISPER_DIR", "").strip()
+    env_dir = (
+        os.environ.get("SCILOCALTRANSLATE_WHISPER_DIR", "").strip()
+        or os.environ.get("PURETRANSLATE_WHISPER_DIR", "").strip()
+    )
     if env_dir:
         search_roots.append(Path(env_dir))
     search_roots.extend(
@@ -840,7 +843,7 @@ class AudioSubtitleWindow(QWidget):
         self._sub_label.setText(self._bi(f"[音频字幕错误: {msg[:70]}]", f"[Audio Subtitle Error: {msg[:70]}]"))
         self._fit_size()
 
-    # --- PureRef Gestures & Context Menu ---
+    # --- Floating Gestures & Context Menu ---
 
     def enterEvent(self, event) -> None:
         self._position_hover_bar()

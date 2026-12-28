@@ -1,16 +1,17 @@
-"""Local private translation history stored inside gitignored .puretranslate/history.json."""
+"""Local private translation history stored inside gitignored .scilocaltranslate/history.json."""
 from __future__ import annotations
 
 import ctypes
 import json
 import os
+import shutil
 import threading
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
 
-from .config import HISTORY_PATH, PRIVATE_DATA_DIR
+from .config import HISTORY_PATH, LEGACY_PRIVATE_DATA_DIR, PRIVATE_DATA_DIR
 
 
 @dataclass
@@ -27,7 +28,7 @@ def _ensure_hidden_dir(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
         try:
-            # Mark .puretranslate hidden on Windows Explorer as well
+            # Mark .scilocaltranslate hidden on Windows Explorer as well
             FILE_ATTRIBUTE_HIDDEN = 0x02
             ctypes.windll.kernel32.SetFileAttributesW(str(path), FILE_ATTRIBUTE_HIDDEN)
         except Exception:
@@ -43,6 +44,15 @@ class HistoryStore:
         self._load()
 
     def _load(self) -> None:
+        if not self.path.exists():
+            # Seamless one-time migration from legacy .puretranslate/history.json if present
+            legacy_file = LEGACY_PRIVATE_DATA_DIR / "history.json"
+            if self.path == HISTORY_PATH and legacy_file.exists():
+                try:
+                    _ensure_hidden_dir(self.path.parent)
+                    shutil.copy2(legacy_file, self.path)
+                except Exception:
+                    pass
         if not self.path.exists():
             self._entries = []
             return

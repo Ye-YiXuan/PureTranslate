@@ -14,7 +14,7 @@ def build_extension_zip() -> Path:
     manifest = json.loads((EXT_DIR / "manifest.json").read_text(encoding="utf-8"))
     version = manifest.get("version", "0.3.0")
     DIST_DIR.mkdir(parents=True, exist_ok=True)
-    out_zip = DIST_DIR / f"PureTranslate-extension-v{version}.zip"
+    out_zip = DIST_DIR / f"SciLocalTranslate-extension-v{version}.zip"
 
     with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for path in sorted(EXT_DIR.rglob("*")):
@@ -23,7 +23,7 @@ def build_extension_zip() -> Path:
             rel = path.relative_to(EXT_DIR)
             if any(part.startswith("_") or part.startswith(".") for part in rel.parts):
                 continue
-            zf.write(path, arcname=str(Path("PureTranslate-extension") / rel))
+            zf.write(path, arcname=str(Path("SciLocalTranslate-extension") / rel))
 
     print(f"Packaged: {out_zip} ({out_zip.stat().st_size / 1024:.1f} KB)")
     return out_zip

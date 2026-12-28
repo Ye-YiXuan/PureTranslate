@@ -1,8 +1,8 @@
-/* PureTranslate for Zotero (Zotero 7 - 10 bootstrapped plugin) */
+/* SciLocalTranslate for Zotero (Zotero 7 - 11 bootstrapped plugin) */
 /* global Zotero, ChromeUtils, Services */
 
-var _ptRootURI = null;
-var _ptPluginID = "puretranslate@yeyixuan.github.io";
+var _sltRootURI = null;
+var _sltPluginID = "scilocaltranslate@yeyixuan.github.io";
 
 function _getServices() {
   if (typeof Services !== "undefined" && Services) return Services;
@@ -18,23 +18,23 @@ function install() {}
 function uninstall() {}
 
 async function startup({ id, version, rootURI }) {
-  _ptPluginID = id || _ptPluginID;
-  _ptRootURI = rootURI;
+  _sltPluginID = id || _sltPluginID;
+  _sltRootURI = rootURI;
   const svc = _getServices();
   try {
-    svc.scriptloader.loadSubScript(rootURI + "chrome/content/puretranslate.js", {
+    svc.scriptloader.loadSubScript(rootURI + "chrome/content/scilocaltranslate.js", {
       Zotero,
       Services: svc,
       ChromeUtils: typeof ChromeUtils !== "undefined" ? ChromeUtils : undefined,
       console: typeof console !== "undefined" ? console : undefined,
       rootURI,
-      pluginID: _ptPluginID,
-      pluginVersion: version || "0.5.0",
+      pluginID: _sltPluginID,
+      pluginVersion: version || "0.7.0",
     });
-    if (Zotero.PureTranslate && typeof Zotero.PureTranslate.startup === "function") {
-      await Zotero.PureTranslate.startup({
-        id: _ptPluginID,
-        version: version || "0.5.0",
+    if (Zotero.SciLocalTranslate && typeof Zotero.SciLocalTranslate.startup === "function") {
+      await Zotero.SciLocalTranslate.startup({
+        id: _sltPluginID,
+        version: version || "0.7.0",
         rootURI,
       });
     }
@@ -47,8 +47,8 @@ async function startup({ id, version, rootURI }) {
 
 function onMainWindowLoad({ window }) {
   try {
-    if (Zotero.PureTranslate && typeof Zotero.PureTranslate.onMainWindowLoad === "function") {
-      Zotero.PureTranslate.onMainWindowLoad(window);
+    if (Zotero.SciLocalTranslate && typeof Zotero.SciLocalTranslate.onMainWindowLoad === "function") {
+      Zotero.SciLocalTranslate.onMainWindowLoad(window);
     }
   } catch (err) {
     if (typeof Zotero !== "undefined" && Zotero.logError) {
@@ -59,8 +59,8 @@ function onMainWindowLoad({ window }) {
 
 function onMainWindowUnload({ window }) {
   try {
-    if (Zotero.PureTranslate && typeof Zotero.PureTranslate.onMainWindowUnload === "function") {
-      Zotero.PureTranslate.onMainWindowUnload(window);
+    if (Zotero.SciLocalTranslate && typeof Zotero.SciLocalTranslate.onMainWindowUnload === "function") {
+      Zotero.SciLocalTranslate.onMainWindowUnload(window);
     }
   } catch (err) {
     if (typeof Zotero !== "undefined" && Zotero.logError) {
@@ -71,8 +71,8 @@ function onMainWindowUnload({ window }) {
 
 function shutdown() {
   try {
-    if (Zotero.PureTranslate && typeof Zotero.PureTranslate.shutdown === "function") {
-      Zotero.PureTranslate.shutdown();
+    if (Zotero.SciLocalTranslate && typeof Zotero.SciLocalTranslate.shutdown === "function") {
+      Zotero.SciLocalTranslate.shutdown();
     }
   } catch (err) {
     if (typeof Zotero !== "undefined" && Zotero.logError) {
@@ -80,6 +80,6 @@ function shutdown() {
     }
   }
   try {
-    delete Zotero.PureTranslate;
+    delete Zotero.SciLocalTranslate;
   } catch (_) {}
 }

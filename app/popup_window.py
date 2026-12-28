@@ -422,8 +422,8 @@ def _menu_qss(theme: str, font_family: str) -> str:
     """
 
 
-class PureRefImageSticker(QWidget):
-    """Independent borderless PureRef-style floating screenshot sticker (zoom/drag/opacity)."""
+class FloatingImageSticker(QWidget):
+    """Independent borderless floating screenshot overlay (zoom/drag/opacity)."""
 
     def __init__(self, image: Image.Image, anchor: Optional[QPoint] = None) -> None:
         super().__init__(None)
@@ -513,12 +513,16 @@ class PureRefImageSticker(QWidget):
             self.close()
 
 
+PureRefImageSticker = FloatingImageSticker
+
+
 class TranslationPopup(QWidget):
-    """PureRef-inspired editorial floating card with zero-squish side-by-side compare & Space peek."""
+    """Minimal borderless editorial floating popup with side-by-side compare & Space peek."""
 
     retranslate_requested = Signal(object, str)
     retranslate_image_requested = Signal(object)
     extract_latex_requested = Signal(object)
+    image_translate_requested = Signal(object)
     settings_changed = Signal()
     unload_vram_requested = Signal(object)
     benchmark_requested = Signal()
@@ -553,7 +557,7 @@ class TranslationPopup(QWidget):
         self._is_loading = False
         self._side_mode: Optional[str] = None  # None | "text" | "image"
         self._peeking = False
-        self._stickers: List[PureRefImageSticker] = []
+        self._stickers: List[FloatingImageSticker] = []
 
         # Drag / resize state
         self._drag_start_global: Optional[QPoint] = None
@@ -620,7 +624,7 @@ class TranslationPopup(QWidget):
 
         self._btn_stick_img = QPushButton("独立贴图")
         self._btn_stick_img.setObjectName("PillBtn")
-        self._btn_stick_img.setToolTip("把截图原图变成独立 PureRef 贴纸悬浮在屏幕上")
+        self._btn_stick_img.setToolTip("把截图原图变成独立浮窗悬浮在屏幕上")
         self._btn_stick_img.clicked.connect(self.spawn_image_sticker)
         side_bar.addWidget(self._btn_stick_img)
 
@@ -699,6 +703,14 @@ class TranslationPopup(QWidget):
         self._btn_vlm_formula.clicked.connect(lambda: self.retranslate_image_requested.emit(self))
         self._btn_vlm_formula.setVisible(False)
         pill_lay.addWidget(self._btn_vlm_formula)
+
+        self._btn_img_trans = QPushButton("图内")
+        self._btn_img_trans.setObjectName("PillBtn")
+        self._btn_img_trans.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_img_trans.setToolTip("保留原图排版在图中原地替换译文（适合架构图、流程图、表格与界面）")
+        self._btn_img_trans.clicked.connect(lambda: self.image_translate_requested.emit(self))
+        self._btn_img_trans.setVisible(False)
+        pill_lay.addWidget(self._btn_img_trans)
 
         self._btn_compare = QPushButton("对照")
         self._btn_compare.setObjectName("PillBtn")
@@ -783,6 +795,10 @@ class TranslationPopup(QWidget):
     @property
     def last_image(self) -> Optional[Image.Image]:
         return self._last_pil_image
+
+    @property
+    def last_snip_rect(self) -> Optional[QRect]:
+        return self._last_snip_rect
 
     @property
     def translation_text(self) -> str:
@@ -883,6 +899,8 @@ class TranslationPopup(QWidget):
         self._src_edit.setPlaceholderText(self._t("src_placeholder"))
         self._btn_copy.setText(self._t("btn_copy"))
         self._btn_vlm_formula.setToolTip(self._t("tip_vlm_formula"))
+        self._btn_img_trans.setText(self._t("btn_img_trans"))
+        self._btn_img_trans.setToolTip(self._t("tip_img_trans"))
         self._btn_compare.setText(self._t("btn_compare"))
         self._btn_compare.setToolTip(self._t("tip_compare"))
         self._peek_tag.setText(self._t("peek_img"))
@@ -919,6 +937,7 @@ class TranslationPopup(QWidget):
         self._btn_tab_img.setVisible(image is not None)
         self._btn_stick_img.setVisible(image is not None)
         self._btn_vlm_formula.setVisible(image is not None)
+        self._btn_img_trans.setVisible(image is not None)
         self._hover_pill.adjustSize()
         self._position_overlays()
         if image is not None and self._side_mode == "image":
@@ -1017,7 +1036,7 @@ class TranslationPopup(QWidget):
         )
         self._main_view.setHtml(html_doc)
 
-    # --- Side-by-Side Comparison Drawer & Spacebar Peek & PureRef Sticker ---
+    # --- Side-by-Side Comparison Drawer & Spacebar Peek & Floating Sticker ---
 
     def toggle_compare_drawer(self) -> None:
         if self._side_mode is None:
@@ -1065,7 +1084,7 @@ class TranslationPopup(QWidget):
             self.show_toast(self._t("toast_no_img"))
             return
         anchor = QPoint(max(12, self.x() - 40), max(12, self.y() - 30))
-        sticker = PureRefImageSticker(self._last_pil_image, anchor=anchor)
+        sticker = FloatingImageSticker(self._last_pil_image, anchor=anchor)
         sticker.show()
         sticker.raise_()
         self._stickers.append(sticker)
@@ -1232,7 +1251,7 @@ class TranslationPopup(QWidget):
         self.raise_()
         self.activateWindow()
 
-    # --- PureRef Gestures & Context Menu ---
+    # --- Floating Gestures & Context Menu ---
 
     def _hit_resize_edge(self, local_card_pos: QPoint) -> Optional[str]:
         cw, ch = self.card.width(), self.card.height()
@@ -1435,6 +1454,10 @@ class TranslationPopup(QWidget):
         menu.addAction(act_cmp)
 
         if self._last_pil_image is not None:
+            act_img_tr = QAction(self._t("ctx_img_trans"), menu)
+            act_img_tr.triggered.connect(lambda: self.image_translate_requested.emit(self))
+            menu.addAction(act_img_tr)
+
             act_vlm_f = QAction(self._t("ctx_vlm_formula"), menu)
             act_vlm_f.triggered.connect(lambda: self.retranslate_image_requested.emit(self))
             menu.addAction(act_vlm_f)

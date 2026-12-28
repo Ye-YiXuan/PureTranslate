@@ -1,4 +1,4 @@
-"""PureRef-style live Appearance & Typography customization studio."""
+"""Live Appearance & Typography customization studio."""
 from __future__ import annotations
 
 from typing import List
@@ -65,7 +65,7 @@ _SAMPLE_EN = (
 
 
 class AppearanceDialog(QWidget):
-    """Live typography & theme customizer synced immediately to all PureRef cards."""
+    """Live typography & theme customizer synced immediately to all floating windows."""
 
     settings_changed = Signal()
 
@@ -73,7 +73,7 @@ class AppearanceDialog(QWidget):
         super().__init__(None)
         self._config = config
         self._loading = False
-        self.setWindowTitle("PureTranslate · 外观与排版自定义")
+        self.setWindowTitle("SciLocalTranslate · 外观与排版自定义")
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
         self.resize(560, 620)
         self._build_ui()
@@ -265,7 +265,7 @@ class AppearanceDialog(QWidget):
         return cleaned or "auto"
 
     def retranslate_ui(self) -> None:
-        self.setWindowTitle(self._t("PureTranslate · 外观与排版自定义", "PureTranslate · Appearance & Typography"))
+        self.setWindowTitle(self._t("SciLocalTranslate · 外观与排版自定义", "SciLocalTranslate · Appearance & Typography"))
         self._title_lbl.setText(self._t("外观与排版自定义（实时同步到所有浮窗）", "Appearance & Typography (Live Sync)"))
         self._theme_lbl.setText(self._t("主题：", "Theme:"))
         lang_key = "zh" if self._is_zh() else "en"

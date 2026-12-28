@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import math
 import re
+import threading
 import time
 from dataclasses import dataclass
 from typing import List, Tuple
@@ -14,6 +16,18 @@ class OCRResult:
     text: str
     lines: List[str]
     elapsed_ms: float
+
+
+@dataclass
+class OCRBox:
+    """Single OCR detection polygon with text, confidence, and orientation metadata."""
+
+    poly: List[Tuple[float, float]]
+    rect: Tuple[float, float, float, float]  # (x_min, y_min, x_max, y_max)
+    text: str
+    score: float
+    angle_deg: float = 0.0
+    is_vertical: bool = False
 
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]")
@@ -187,44 +201,100 @@ class LocalOCREngine:
 
     def __init__(self) -> None:
         self._engine = None
+        self._lock = threading.Lock()
 
     def load(self) -> None:
         if self._engine is not None:
             return
-        from rapidocr import RapidOCR
+        with self._lock:
+            if self._engine is not None:
+                return
+            from rapidocr import RapidOCR
 
-        self._engine = RapidOCR(
-            params={
-                "Global.use_cls": False,
-                "EngineConfig.onnxruntime.intra_op_num_threads": 8,
-            }
-        )
+            # Load lightweight mobile cls model too so in-place image translation can
+            # toggle use_cls=True per-call for 90-deg rotated chart axes without reload.
+            self._engine = RapidOCR(
+                params={
+                    "Global.use_cls": True,
+                    "EngineConfig.onnxruntime.intra_op_num_threads": 8,
+                }
+            )
 
-    def recognize(self, image: Image.Image) -> OCRResult:
+    @staticmethod
+    def _extract_raw_boxes(res, min_score: float = 0.35) -> List[OCRBox]:
+        out: List[OCRBox] = []
+        if res is None:
+            return out
+
+        raw_pairs: List[Tuple[object, str, float]] = []
+        txts = getattr(res, "txts", None)
+        boxes = getattr(res, "boxes", None)
+        scores = getattr(res, "scores", None)
+        if txts is not None and boxes is not None:
+            for idx, (box, txt) in enumerate(zip(boxes, txts)):
+                sc = float(scores[idx]) if scores is not None and idx < len(scores) else 1.0
+                if txt and sc >= min_score:
+                    raw_pairs.append((box, str(txt), sc))
+        elif isinstance(res, tuple) and res[0]:
+            for row in res[0]:
+                if len(row) >= 2 and row[1]:
+                    sc = float(row[2]) if len(row) >= 3 else 1.0
+                    if sc >= min_score:
+                        raw_pairs.append((row[0], str(row[1]), sc))
+
+        for box, txt, sc in raw_pairs:
+            poly = [(float(p[0]), float(p[1])) for p in box]
+            rect = _box_metrics(poly)
+            w = max(1.0, rect[2] - rect[0])
+            h = max(1.0, rect[3] - rect[1])
+            is_vertical = (h > w * 1.55) and (len(txt.strip()) >= 2)
+            if is_vertical:
+                angle_deg = -90.0
+            else:
+                angle_deg = 0.0
+                if len(poly) >= 2:
+                    dx = poly[1][0] - poly[0][0]
+                    dy = poly[1][1] - poly[0][1]
+                    if math.hypot(dx, dy) >= 16.0:
+                        ang = math.degrees(math.atan2(dy, dx))
+                        if 4.0 < abs(ang) < 42.0:
+                            angle_deg = ang
+            out.append(
+                OCRBox(
+                    poly=poly,
+                    rect=rect,
+                    text=txt,
+                    score=sc,
+                    angle_deg=angle_deg,
+                    is_vertical=is_vertical,
+                )
+            )
+        return out
+
+    def recognize_boxes(
+        self,
+        image: Image.Image,
+        use_cls: bool = True,
+        min_score: float = 0.35,
+    ) -> Tuple[List[OCRBox], float]:
+        """Return raw 4-point OCR boxes with orientation & elapsed_ms."""
         t0 = time.perf_counter()
         self.load()
 
         rgb = image.convert("RGB")
         arr = np.asarray(rgb)[:, :, ::-1].copy()
-        res = self._engine(arr)
+        with self._lock:
+            try:
+                res = self._engine(arr, use_cls=use_cls)
+            except TypeError:
+                res = self._engine(arr)
 
-        items: List[BoxItem] = []
-        if res is not None:
-            txts = getattr(res, "txts", None)
-            boxes = getattr(res, "boxes", None)
-            scores = getattr(res, "scores", None)
-            if txts is not None and boxes is not None:
-                for idx, (box, txt) in enumerate(zip(boxes, txts)):
-                    score = float(scores[idx]) if scores is not None and idx < len(scores) else 1.0
-                    if txt and score >= 0.35:
-                        items.append((_box_metrics(box), str(txt)))
-            elif isinstance(res, tuple) and res[0]:
-                for row in res[0]:
-                    if len(row) >= 2 and row[1]:
-                        score = float(row[2]) if len(row) >= 3 else 1.0
-                        if score >= 0.35:
-                            items.append((_box_metrics(row[0]), str(row[1])))
-
-        text, lines = _merge_boxes_to_text(items)
+        boxes = self._extract_raw_boxes(res, min_score=min_score)
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        return boxes, elapsed_ms
+
+    def recognize(self, image: Image.Image) -> OCRResult:
+        boxes, elapsed_ms = self.recognize_boxes(image, use_cls=False, min_score=0.35)
+        items: List[BoxItem] = [(b.rect, b.text) for b in boxes]
+        text, lines = _merge_boxes_to_text(items)
         return OCRResult(text=text, lines=lines, elapsed_ms=elapsed_ms)

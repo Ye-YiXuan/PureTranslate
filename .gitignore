@@ -9,6 +9,7 @@ __pycache__/
 
 # Local user config, private history & downloaded models (keep config.example.json tracked)
 config.json
+.scilocaltranslate/
 .puretranslate/
 models/
 *.gguf

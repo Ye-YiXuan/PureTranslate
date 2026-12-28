@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "PureTranslate",
-  "short_name": "PureTranslate",
-  "version": "0.6.0",
-  "description": "完全离线免费的本地大模型网页翻译插件：划词悬浮卡片、段落双语对照、网页框选截屏翻译，直连本机 Ollama。",
+  "name": "SciLocalTranslate",
+  "short_name": "SciLocalTranslate",
+  "version": "0.7.0",
+  "description": "100% 本地离线的科研与网页翻译扩展：支持引文过滤、离线 MathML 公式渲染、随滚双语对照与划词浮窗，直连本机 Ollama。",
   "icons": {
     "16": "icons/icon-16.png",
     "48": "icons/icon-48.png",

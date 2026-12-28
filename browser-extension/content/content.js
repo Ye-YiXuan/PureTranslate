@@ -1,6 +1,6 @@
 (() => {
-  if (window.__PURETRANSLATE_LOADED__) return;
-  window.__PURETRANSLATE_LOADED__ = true;
+  if (window.__SCILOCALTRANSLATE_LOADED__) return;
+  window.__SCILOCALTRANSLATE_LOADED__ = true;
 
   const MATHML_NS = 'http://www.w3.org/1998/Math/MathML';
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -528,7 +528,7 @@
 
   // --- Isolated Shadow DOM Overlay Root ---
   const host = document.createElement('div');
-  host.id = 'puretranslate-host';
+  host.id = 'scilocaltranslate-host';
   host.style.cssText =
     'position:fixed;inset:0;z-index:2147483647;pointer-events:none;width:0;height:0;overflow:visible;';
   document.documentElement.appendChild(host);
@@ -867,10 +867,10 @@
   }
 
   function ensureBilingualStyle() {
-    let s = document.getElementById('puretranslate-bilingual-style');
+    let s = document.getElementById('scilocaltranslate-bilingual-style');
     if (!s) {
       s = document.createElement('style');
-      s.id = 'puretranslate-bilingual-style';
+      s.id = 'scilocaltranslate-bilingual-style';
       document.head.appendChild(s);
     }
     const fontStack = buildFontStack();
@@ -983,7 +983,7 @@
     };
   }
 
-  // --- PureRef Floating Card Factory (with Side-by-Side Split Compare) ---
+  // --- Borderless Floating Translation Window Factory (with Side-by-Side Split Compare) ---
   function createFloatingCard({ x, y, sourceText = '', imageBase64 = null }) {
     closeContextMenu();
     removeTriggerDot();
@@ -1186,7 +1186,7 @@
       destroyCard();
     });
 
-    // PureRef Drag Anywhere + Middle-Click Close + Double-Click Copy
+    // Drag Anywhere + Middle-Click Close + Double-Click Copy
     let dragging = false;
     let moved = false;
     let startX = 0;
@@ -1447,7 +1447,7 @@
   // =========================================================================
   const BLOCK_SELECTOR = 'p, h1, h2, h3, h4, li, blockquote, dd, figcaption, td';
   const SKIP_ANCESTOR_SELECTOR =
-    'pre, code, kbd, samp, script, style, noscript, nav, header, footer, aside, button, textarea, input, select, svg, .katex, .MathJax, [contenteditable="true"], #puretranslate-host';
+    'pre, code, kbd, samp, script, style, noscript, nav, header, footer, aside, button, textarea, input, select, svg, .katex, .MathJax, [contenteditable="true"], #scilocaltranslate-host';
 
   const bilingualEngine = {
     active: false,
@@ -2003,7 +2003,7 @@
     if (msg.type === 'SETTINGS_UPDATED' && msg.settings) {
       settings = { ...settings, ...msg.settings };
       renderStyles();
-      if (document.getElementById('puretranslate-bilingual-style')) ensureBilingualStyle();
+      if (document.getElementById('scilocaltranslate-bilingual-style')) ensureBilingualStyle();
       sendResponse({ ok: true });
       return;
     }

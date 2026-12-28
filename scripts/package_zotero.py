@@ -56,7 +56,7 @@ def build_zotero_xpi() -> Path:
     manifest = json.loads((ZOTERO_DIR / "manifest.json").read_text(encoding="utf-8"))
     version = manifest.get("version", "0.5.0")
     DIST_DIR.mkdir(parents=True, exist_ok=True)
-    out_xpi = DIST_DIR / f"PureTranslate-zotero-v{version}.xpi"
+    out_xpi = DIST_DIR / f"SciLocalTranslate-zotero-v{version}.xpi"
 
     # Zotero/Gecko .xpi MUST place manifest.json & bootstrap.js at archive root
     with zipfile.ZipFile(out_xpi, "w", compression=zipfile.ZIP_DEFLATED) as zf:

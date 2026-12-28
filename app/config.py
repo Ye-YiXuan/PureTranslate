@@ -7,7 +7,8 @@ from typing import Dict, List
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = PROJECT_ROOT / "config.json"
-PRIVATE_DATA_DIR = PROJECT_ROOT / ".puretranslate"
+PRIVATE_DATA_DIR = PROJECT_ROOT / ".scilocaltranslate"
+LEGACY_PRIVATE_DATA_DIR = PROJECT_ROOT / ".puretranslate"
 HISTORY_PATH = PRIVATE_DATA_DIR / "history.json"
 
 
@@ -100,8 +101,8 @@ THEME_PRESETS: Dict[str, Dict[str, str]] = {
         "is_dark": "0",
     },
     "dark": {
-        "zh": "PureRef 暗灰",
-        "en": "PureRef Dark",
+        "zh": "炭灰暗色",
+        "en": "Charcoal Dark",
         "bg": "rgba(31, 32, 35, 246)",
         "hex_bg": "#1f2023",
         "border": "rgba(255, 255, 255, 24)",
@@ -155,6 +156,8 @@ class AppConfig:
     pangu_spacing: bool = True                   # auto quarter-space between CJK and Latin/digits
     citation_mode: str = "hide"                  # "hide" | "dim" | "keep"
     render_markdown: bool = True                 # render Markdown + offline SVG LaTeX formulas
+    image_preserve_abbreviations: bool = True    # keep domain acronyms (MLP/FFN/DNA/MRI...) untouched in-place
+    image_font_scale: float = 1.0                # 0.70 ~ 1.40 scale factor for in-place image overlay text
     opacity: float = 0.96
     subtitle_interval_ms: int = 450
     subtitle_font_size: int = 20
@@ -176,6 +179,7 @@ class AppConfig:
             "realtime_subtitle": "Alt+R",
             "audio_subtitle": "Alt+A",
             "history": "Alt+H",
+            "snip_image_translate": "",
         }
     )
 
