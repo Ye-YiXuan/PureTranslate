@@ -2042,6 +2042,13 @@
       .ptz-toast.ptz-show {
         opacity: 1;
       }
+      .ptz-menu-backdrop {
+        position: fixed;
+        inset: 0;
+        pointer-events: auto;
+        background: transparent;
+        z-index: 999997;
+      }
       .ptz-menu {
         position: fixed;
         pointer-events: auto;
@@ -2202,11 +2209,13 @@
       this.cards = [];
       this.armedStitchCard = null;
       this.activeMenu = null;
+      this.activeMenuBackdrop = null;
       this.zCounter = 20;
       this.host = null;
       this.styleEl = null;
       this._onKeyDown = this._onKeyDown.bind(this);
       this._onMouseDown = this._onMouseDown.bind(this);
+      this._onBlur = this._onBlur.bind(this);
       this._onUnload = this._onUnload.bind(this);
       this.mount();
     }
@@ -2236,7 +2245,9 @@
       body.appendChild(this.host);
 
       this.win.addEventListener("keydown", this._onKeyDown, true);
+      this.win.addEventListener("pointerdown", this._onMouseDown, true);
       this.win.addEventListener("mousedown", this._onMouseDown, true);
+      this.win.addEventListener("blur", this._onBlur);
       this.win.addEventListener("unload", this._onUnload, { once: true });
     }
 
@@ -2250,7 +2261,9 @@
       this.closeAppearanceDialog();
       try {
         this.win.removeEventListener("keydown", this._onKeyDown, true);
+        this.win.removeEventListener("pointerdown", this._onMouseDown, true);
         this.win.removeEventListener("mousedown", this._onMouseDown, true);
+        this.win.removeEventListener("blur", this._onBlur);
       } catch (_) {}
       if (this.host && this.host.parentNode) this.host.parentNode.removeChild(this.host);
       if (this.styleEl && this.styleEl.parentNode) this.styleEl.parentNode.removeChild(this.styleEl);
@@ -2281,7 +2294,15 @@
       }
     }
 
+    _onBlur() {
+      if (this.activeMenu) this.closeMenu();
+    }
+
     closeMenu() {
+      if (this.activeMenuBackdrop && this.activeMenuBackdrop.parentNode) {
+        this.activeMenuBackdrop.parentNode.removeChild(this.activeMenuBackdrop);
+      }
+      this.activeMenuBackdrop = null;
       if (this.activeMenu && this.activeMenu.parentNode) {
         this.activeMenu.parentNode.removeChild(this.activeMenu);
       }
@@ -2290,8 +2311,20 @@
 
     openMenu(x, y, items) {
       this.closeMenu();
+      const backdrop = this.el("div", "ptz-menu-backdrop");
+      const dismiss = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeMenu();
+      };
+      backdrop.addEventListener("pointerdown", dismiss);
+      backdrop.addEventListener("mousedown", dismiss);
+      backdrop.addEventListener("contextmenu", dismiss);
+      this.host.appendChild(backdrop);
+      this.activeMenuBackdrop = backdrop;
+
       const menu = this.el("div", "ptz-menu");
-      if (getSettings().theme === "dark") menu.classList.add("ptz-dark");
+      if ((Z_THEMES[getSettings().theme] || Z_THEMES.light).dark) menu.classList.add("ptz-dark");
 
       for (const spec of items) {
         if (spec.separator) {
@@ -2305,6 +2338,7 @@
         const row = this.el("div", "ptz-menu-item");
         row.appendChild(this.el("span", "", spec.label));
         if (spec.checked) row.appendChild(this.el("span", "ptz-check", "✓"));
+        row.addEventListener("pointerdown", (e) => e.stopPropagation());
         row.addEventListener("mousedown", (e) => e.stopPropagation());
         row.addEventListener("click", (e) => {
           e.stopPropagation();

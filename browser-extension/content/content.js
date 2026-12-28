@@ -53,6 +53,7 @@
   let activeTriggerBtn = null;
   let openCards = new Set();
   let activeContextMenu = null;
+  let activeMenuBackdrop = null;
 
   // --- Editorial Text Helpers (W3C CLREQ mixed CJK/Latin) ---
   function panguSpacing(text) {
@@ -754,9 +755,17 @@
       }
       .pr-toast.show { opacity: 1; }
 
+      .pr-menu-backdrop {
+        position: fixed;
+        inset: 0;
+        pointer-events: auto;
+        background: transparent;
+        z-index: 9;
+      }
       .pr-menu {
         position: fixed;
         pointer-events: auto;
+        z-index: 10;
         min-width: 184px;
         padding: 4px;
         border-radius: 9px;
@@ -951,11 +960,16 @@
   }
 
   function closeContextMenu() {
+    if (activeMenuBackdrop) {
+      activeMenuBackdrop.remove();
+      activeMenuBackdrop = null;
+    }
     if (activeContextMenu) {
       activeContextMenu.remove();
       activeContextMenu = null;
     }
   }
+  window.addEventListener('blur', closeContextMenu);
 
   function clampPosition(x, y, el) {
     const rect = el.getBoundingClientRect();
@@ -1299,6 +1313,19 @@
 
   function openCardMenu(x, y, api) {
     closeContextMenu();
+    const backdrop = document.createElement('div');
+    backdrop.className = 'pr-menu-backdrop';
+    const dismiss = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closeContextMenu();
+    };
+    backdrop.addEventListener('pointerdown', dismiss);
+    backdrop.addEventListener('mousedown', dismiss);
+    backdrop.addEventListener('contextmenu', dismiss);
+    layer.appendChild(backdrop);
+    activeMenuBackdrop = backdrop;
+
     const menu = document.createElement('div');
     menu.className = 'pr-menu';
 
