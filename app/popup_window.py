@@ -549,7 +549,7 @@ class TranslationPopup(QWidget):
         self._translation_text = ""
         self._active_model_id = config.default_model
         self._model_outputs: dict[str, str] = {}
-        self._status_summary = "就绪"
+        self._status_summary = tr("status_ready", config.ui_language)
         self._is_loading = False
         self._side_mode: Optional[str] = None  # None | "text" | "image"
         self._peeking = False
@@ -878,10 +878,14 @@ class TranslationPopup(QWidget):
         self._btn_tab_text.setText(self._t("btn_source"))
         self._btn_tab_img.setText(self._t("btn_image"))
         self._btn_stick_img.setText(self._t("btn_sticker"))
+        self._btn_stick_img.setToolTip(self._t("tip_stick_img"))
         self._btn_side_retrans.setText(self._t("btn_retranslate"))
         self._src_edit.setPlaceholderText(self._t("src_placeholder"))
         self._btn_copy.setText(self._t("btn_copy"))
+        self._btn_vlm_formula.setToolTip(self._t("tip_vlm_formula"))
         self._btn_compare.setText(self._t("btn_compare"))
+        self._btn_compare.setToolTip(self._t("tip_compare"))
+        self._peek_tag.setText(self._t("peek_img"))
         self._refresh_bottom_pill()
 
     def apply_appearance(self) -> None:
@@ -927,11 +931,11 @@ class TranslationPopup(QWidget):
         if show_panel:
             self.set_side_mode("text")
 
-    def clear_translation(self, placeholder: str = "识别中…") -> None:
+    def clear_translation(self, placeholder: Optional[str] = None) -> None:
         self._user_resized = False
         self._translation_text = ""
         self._is_loading = True
-        self._placeholder_text = placeholder
+        self._placeholder_text = placeholder if placeholder is not None else self._t("status_recognizing")
         self._render_main_text()
         self.adjust_size_to_content()
 
@@ -1051,21 +1055,21 @@ class TranslationPopup(QWidget):
 
     def _refresh_side_image(self) -> None:
         if self._last_pil_image is None:
-            self._img_label.setText("无截屏原图")
+            self._img_label.setText(self._t("no_snip_img"))
             return
         pix = pil_to_qpixmap(self._last_pil_image, max_w=self.SIDE_PANE_W - 34, max_h=self.MAX_VIEW_H - 60)
         self._img_label.setPixmap(pix)
 
     def spawn_image_sticker(self) -> None:
         if self._last_pil_image is None:
-            self.show_toast("当前卡片无截屏原图")
+            self.show_toast(self._t("toast_no_img"))
             return
         anchor = QPoint(max(12, self.x() - 40), max(12, self.y() - 30))
         sticker = PureRefImageSticker(self._last_pil_image, anchor=anchor)
         sticker.show()
         sticker.raise_()
         self._stickers.append(sticker)
-        self.show_toast("已生成原图贴纸（滚轮缩放 / 双击关闭）", 1500)
+        self.show_toast(self._t("toast_sticker"), 1500)
 
     def _start_peek(self) -> None:
         if self._peeking or self._side_mode is not None:
@@ -1388,7 +1392,7 @@ class TranslationPopup(QWidget):
                 self._config.save()
                 self._user_resized = False
                 self.settings_changed.emit()
-                self.show_toast(f"字号 {new_size}px")
+                self.show_toast(self._t("toast_font_size", px=new_size))
             return True
 
         if mods & Qt.KeyboardModifier.AltModifier:
@@ -1397,7 +1401,7 @@ class TranslationPopup(QWidget):
                 self._config.opacity = new_op
                 self._config.save()
                 self.settings_changed.emit()
-                self.show_toast(f"透明度 {int(new_op * 100)}%")
+                self.show_toast(self._t("toast_opacity", pct=int(new_op * 100)))
             return True
 
         return False
@@ -1677,11 +1681,11 @@ class TranslationPopup(QWidget):
     def _toggle_pin(self, pinned: bool) -> None:
         self.set_pinned(pinned)
         self.pin_changed.emit(self, pinned)
-        self.show_toast("已固定" if pinned else "取消固定")
+        self.show_toast(self._t("toast_pinned") if pinned else self._t("toast_unpinned"))
 
     def _trigger_retranslate(self) -> None:
         txt = self._src_edit.toPlainText().strip() or self._source_text.strip()
-        if txt and not txt.startswith("[看图直译"):
+        if txt and not txt.startswith(("[看图直译", "[Direct Vision")):
             self.retranslate_requested.emit(self, txt)
         elif self._last_pil_image is not None:
             self.retranslate_image_requested.emit(self)

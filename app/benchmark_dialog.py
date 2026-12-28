@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from .config import AppConfig
-from .i18n import tr
+from .i18n import resolve_ui_language, tr
 from .ocr_engine import LocalOCREngine
 from .popup_window import clean_model_output, pick_editorial_font
 from .translator import OllamaTranslator, StreamMetrics
@@ -65,7 +65,7 @@ def run_model_benchmark(
     cpu_only: bool,
     keep_alive: str = "5m",
 ) -> BenchmarkEntry:
-    mode = "纯CPU" if cpu_only else ("OpenAI" if translator.backend == "openai" else "GPU")
+    mode = "CPU" if cpu_only else ("OpenAI" if translator.backend == "openai" else "GPU")
     try:
         chunks: List[str] = []
         final_metrics = StreamMetrics()
@@ -103,23 +103,37 @@ def run_model_benchmark(
         )
 
 
-def format_markdown_report(ocr_ms: Optional[float], entries: List[BenchmarkEntry]) -> str:
-    lines = ["### PureTranslate 翻译速度测速报告", ""]
+def format_markdown_report(ocr_ms: Optional[float], entries: List[BenchmarkEntry], lang: str = "zh") -> str:
+    is_zh = resolve_ui_language(lang) == "zh"
+    lines = ["### PureTranslate 翻译速度测速报告" if is_zh else "### PureTranslate Speed Benchmark Report", ""]
     if ocr_ms is not None:
-        lines.append(f"- **离线 RapidOCR (CPU)**: `{ocr_ms:.0f} ms`")
+        lines.append(
+            f"- **离线 RapidOCR (CPU)**: `{ocr_ms:.0f} ms`"
+            if is_zh
+            else f"- **Offline RapidOCR (CPU)**: `{ocr_ms:.0f} ms`"
+        )
     lines.append("")
-    lines.append("| 模型 | 模式 | 首字延迟 (TTFT) | 总耗时 | 生成速度 |")
+    lines.append(
+        "| 模型 | 模式 | 首字延迟 (TTFT) | 总耗时 | 生成速度 |"
+        if is_zh
+        else "| Model | Mode | TTFT | Total | Speed |"
+    )
     lines.append("| :--- | :--- | :---: | :---: | :---: |")
     for e in entries:
         if e.error:
-            lines.append(f"| `{e.model}` | {e.mode} | 错误 | - | {e.error[:40]} |")
+            err_lbl = "错误" if is_zh else "Error"
+            lines.append(f"| `{e.model}` | {e.mode} | {err_lbl} | - | {e.error[:40]} |")
         else:
             lines.append(
                 f"| `{e.model}` | {e.mode} | {e.ttft_ms:.0f} ms | {e.total_ms / 1000:.2f} s | **{e.tps:.1f} tok/s** |"
             )
     if entries and not entries[0].error:
         lines.append("")
-        lines.append(f"**示例译文（`{entries[0].model}`）**：{entries[0].output}")
+        lines.append(
+            f"**示例译文（`{entries[0].model}`）**：{entries[0].output}"
+            if is_zh
+            else f"**Sample Output (`{entries[0].model}`)**: {entries[0].output}"
+        )
     return "\n".join(lines)
 
 
@@ -272,7 +286,12 @@ class BenchmarkDialog(QWidget):
 
     def open_centered(self, installed_models: List[str]) -> None:
         self._installed_models = [m for m in installed_models if "embed" not in m.lower()]
-        self._hint_label.setText(f"后端：{self._config.backend.upper()} · 默认模型：{self._config.default_model}")
+        is_zh = resolve_ui_language(self._config.ui_language) == "zh"
+        self._hint_label.setText(
+            f"后端：{self._config.backend.upper()} · 默认模型：{self._config.default_model}"
+            if is_zh
+            else f"Backend: {self._config.backend.upper()} · Default Model: {self._config.default_model}"
+        )
         self._chk_cpu.setChecked(self._config.cpu_only)
         screen = QGuiApplication.primaryScreen()
         if screen:
@@ -290,7 +309,7 @@ class BenchmarkDialog(QWidget):
         self._btn_all.setEnabled(False)
         self._btn_copy.setEnabled(False)
         self._output.clear()
-        self._status.setText("测速进行中…")
+        self._status.setText(tr("bench_running", self._config.ui_language))
 
         cpu_only = self._chk_cpu.isChecked()
         targets = (
@@ -301,30 +320,50 @@ class BenchmarkDialog(QWidget):
         threading.Thread(target=self._run_worker, args=(targets, cpu_only), daemon=True).start()
 
     def _run_worker(self, models: List[str], cpu_only: bool) -> None:
-        self._signals.log_line.emit("1) 正在测试离线 RapidOCR (CPU)...")
+        is_zh = resolve_ui_language(self._config.ui_language) == "zh"
+        self._signals.log_line.emit(
+            "1) 正在测试离线 RapidOCR (CPU)..." if is_zh else "1) Benchmarking offline RapidOCR (CPU)..."
+        )
         try:
             ocr_ms = run_ocr_benchmark(self._ocr)
-            self._signals.log_line.emit(f"   ✓ RapidOCR 识别耗时: {ocr_ms:.0f} ms\n")
+            self._signals.log_line.emit(
+                f"   ✓ RapidOCR 识别耗时: {ocr_ms:.0f} ms\n" if is_zh else f"   ✓ RapidOCR elapsed: {ocr_ms:.0f} ms\n"
+            )
         except Exception as e:
             ocr_ms = None
-            self._signals.log_line.emit(f"   [WARN] OCR 测速跳过: {e}\n")
+            self._signals.log_line.emit(
+                f"   [WARN] OCR 测速跳过: {e}\n" if is_zh else f"   [WARN] OCR skipped: {e}\n"
+            )
 
         entries: List[BenchmarkEntry] = []
         keep_alive = "0s" if cpu_only else self._config.keep_alive
         for m in models:
-            self._signals.log_line.emit(f"2) 正在测试模型 `{m}` ({'纯CPU' if cpu_only else 'GPU/默认'})...")
+            mode_s = ("纯CPU" if cpu_only else "GPU/默认") if is_zh else ("CPU-only" if cpu_only else "GPU/Default")
+            self._signals.log_line.emit(
+                f"2) 正在测试模型 `{m}` ({mode_s})..." if is_zh else f"2) Benchmarking `{m}` ({mode_s})..."
+            )
             entry = run_model_benchmark(self._translator, m, cpu_only=cpu_only, keep_alive=keep_alive)
             entries.append(entry)
             if entry.error:
-                self._signals.log_line.emit(f"   ✗ 失败: {entry.error}\n")
+                self._signals.log_line.emit(
+                    f"   ✗ 失败: {entry.error}\n" if is_zh else f"   ✗ Failed: {entry.error}\n"
+                )
             else:
                 self._signals.log_line.emit(
-                    f"   ✓ 首字 {entry.ttft_ms:.0f} ms | 总计 {entry.total_ms / 1000:.2f} s | "
-                    f"速度 {entry.tps:.1f} tok/s ({entry.tokens} tokens)\n"
-                    f"   译文: {entry.output}\n"
+                    (
+                        f"   ✓ 首字 {entry.ttft_ms:.0f} ms | 总计 {entry.total_ms / 1000:.2f} s | "
+                        f"速度 {entry.tps:.1f} tok/s ({entry.tokens} tokens)\n"
+                        f"   译文: {entry.output}\n"
+                    )
+                    if is_zh
+                    else (
+                        f"   ✓ TTFT {entry.ttft_ms:.0f} ms | Total {entry.total_ms / 1000:.2f} s | "
+                        f"Speed {entry.tps:.1f} tok/s ({entry.tokens} tokens)\n"
+                        f"   Output: {entry.output}\n"
+                    )
                 )
 
-        md = format_markdown_report(ocr_ms, entries)
+        md = format_markdown_report(ocr_ms, entries, lang=self._config.ui_language)
         self._signals.finished.emit(md)
 
     def _append_log(self, text: str) -> None:
@@ -336,12 +375,12 @@ class BenchmarkDialog(QWidget):
         self._btn_cur.setEnabled(True)
         self._btn_all.setEnabled(True)
         self._btn_copy.setEnabled(True)
-        self._status.setText("测速完成！可一键复制 Markdown 报告")
+        self._status.setText(tr("bench_done", self._config.ui_language))
 
     def _copy_report(self) -> None:
         if self._last_markdown:
             QGuiApplication.clipboard().setText(self._last_markdown)
-            self._status.setText("✓ 已复制 Markdown 测速报告到剪贴板")
+            self._status.setText(tr("bench_copied", self._config.ui_language))
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:

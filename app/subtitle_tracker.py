@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from .config import AppConfig, BUILTIN_PRESETS, TARGET_LANGUAGES
-from .i18n import tr
+from .i18n import resolve_ui_language, tr
 from .ocr_engine import LocalOCREngine
 from .popup_window import clean_model_output, pangu_spacing, pick_editorial_font, _menu_qss
 from .snip_overlay import qpixmap_to_pil
@@ -249,7 +249,7 @@ class SubtitleOverlayWindow(QWidget):
         self._busy = False
         self._seq_id = 0
         self._seq_lock = threading.Lock()
-        self._status_summary = "等待字幕变化…"
+        self._status_summary = self._bi("等待字幕变化…", "Waiting for subtitles…")
         self._current_stream_text = ""
 
         # Drag state
@@ -289,7 +289,7 @@ class SubtitleOverlayWindow(QWidget):
         self._src_label.setVisible(self._config.subtitle_bilingual)
         lay.addWidget(self._src_label)
 
-        self._sub_label = QLabel("正在监听字幕区域…")
+        self._sub_label = QLabel(self._bi("正在监听字幕区域…", "Watching subtitle region…"))
         self._sub_label.setObjectName("SubText")
         self._sub_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._sub_label.setWordWrap(True)
@@ -358,6 +358,9 @@ class SubtitleOverlayWindow(QWidget):
     def _t(self, key: str, **kwargs) -> str:
         return tr(key, self._config.ui_language, **kwargs)
 
+    def _bi(self, zh: str, en: str) -> str:
+        return zh if resolve_ui_language(self._config.ui_language) == "zh" else en
+
     def apply_appearance(self) -> None:
         self.card.setStyleSheet(
             _subtitle_qss(self._config.subtitle_theme, self._font_family, self._config.subtitle_font_size)
@@ -366,6 +369,7 @@ class SubtitleOverlayWindow(QWidget):
         self._btn_pause.setText(self._t("sub_resume") if self._paused else self._t("sub_pause"))
         self._btn_reselect.setText(self._t("sub_reselect"))
         self._btn_audio.setText(self._t("sub_to_audio"))
+        self._btn_audio.setToolTip(self._bi("切换到系统音频实时听译（适合 YouTube 等逐词字幕）", "Switch to live system audio subtitles (best for YouTube)"))
         self._src_label.setVisible(self._config.subtitle_bilingual and bool(self._src_label.text()))
         self._hover_bar.adjustSize()
         self._fit_size()
@@ -382,9 +386,9 @@ class SubtitleOverlayWindow(QWidget):
         self._empty_since = None
         self._context_history.clear()
         self._paused = False
-        self._btn_pause.setText("暂停")
+        self._btn_pause.setText(self._t("sub_pause"))
         self._src_label.setText("")
-        self._sub_label.setText("正在监听字幕区域…")
+        self._sub_label.setText(self._t("sub_listening_ocr"))
         self._set_dimmed(True)
 
         if self._region_frame is None:
@@ -418,10 +422,10 @@ class SubtitleOverlayWindow(QWidget):
 
     def toggle_pause(self) -> None:
         self._paused = not self._paused
-        self._btn_pause.setText("继续" if self._paused else "暂停")
+        self._btn_pause.setText(self._t("sub_resume") if self._paused else self._t("sub_pause"))
         if self._paused:
             self._set_dimmed(True)
-            self._status_summary = "已暂停追踪"
+            self._status_summary = self._bi("已暂停追踪", "Tracking paused")
         else:
             self._prev_thumb = None
             self._set_dimmed(False)
@@ -638,8 +642,11 @@ class SubtitleOverlayWindow(QWidget):
         self._sub_label.setText(final_text)
         self._fit_size()
         total_s = (ocr_ms + metrics.total_ms) / 1000.0
-        mode = "纯CPU" if self._config.cpu_only else "GPU"
-        self._status_summary = f"{self._config.default_model} · OCR {ocr_ms:.0f}ms + 译 {metrics.total_ms:.0f}ms (共 {total_s:.2f}s · {mode})"
+        mode = self._t("mode_cpu") if self._config.cpu_only else self._t("mode_gpu")
+        self._status_summary = self._bi(
+            f"{self._config.default_model} · OCR {ocr_ms:.0f}ms + 译 {metrics.total_ms:.0f}ms (共 {total_s:.2f}s · {mode})",
+            f"{self._config.default_model} · OCR {ocr_ms:.0f}ms + Trans {metrics.total_ms:.0f}ms ({total_s:.2f}s · {mode})",
+        )
 
     def _on_silent_clear(self) -> None:
         self._set_dimmed(True)
@@ -648,7 +655,7 @@ class SubtitleOverlayWindow(QWidget):
         if self._is_stale(seq):
             return
         self._set_dimmed(True)
-        self._sub_label.setText(f"[追踪出错: {msg[:60]}]")
+        self._sub_label.setText(self._bi(f"[追踪出错: {msg[:60]}]", f"[Tracker Error: {msg[:60]}]"))
         self._fit_size()
 
     # --- PureRef-style Gestures & Context Menu ---
@@ -728,42 +735,53 @@ class SubtitleOverlayWindow(QWidget):
         menu.addAction(info)
         menu.addSeparator()
 
-        act_pause = QAction("继续追踪 (Space)" if self._paused else "暂停追踪 (Space)", menu)
+        act_pause = QAction(
+            self._bi("继续追踪 (Space)" if self._paused else "暂停追踪 (Space)", "Resume Tracking (Space)" if self._paused else "Pause Tracking (Space)"),
+            menu,
+        )
         act_pause.triggered.connect(self.toggle_pause)
         menu.addAction(act_pause)
 
-        act_re = QAction("重新框选监控区域", menu)
+        act_re = QAction(self._bi("重新框选监控区域", "Reselect Monitored Region"), menu)
         act_re.triggered.connect(self._request_reselect)
         menu.addAction(act_re)
 
-        act_frame = QAction("隐藏监控虚线框" if self._show_frame else "显示监控虚线框", menu)
+        act_frame = QAction(
+            self._bi("隐藏监控虚线框" if self._show_frame else "显示监控虚线框", "Hide Region Frame" if self._show_frame else "Show Region Frame"),
+            menu,
+        )
         act_frame.triggered.connect(self._toggle_region_frame)
         menu.addAction(act_frame)
 
         menu.addSeparator()
 
-        act_bi = QAction("双语显示（原文 + 译文）", menu)
+        act_bi = QAction(self._t("sub_bilingual"), menu)
         act_bi.setCheckable(True)
         act_bi.setChecked(self._config.subtitle_bilingual)
         act_bi.triggered.connect(lambda c: self._set_cfg("subtitle_bilingual", c))
         menu.addAction(act_bi)
 
-        act_ctx = QAction("上下文连贯（参考前 2 句）", menu)
+        act_ctx = QAction(self._t("sub_context"), menu)
         act_ctx.setCheckable(True)
         act_ctx.setChecked(self._config.subtitle_context)
         act_ctx.triggered.connect(lambda c: self._set_cfg("subtitle_context", c))
         menu.addAction(act_ctx)
 
-        act_pass = QAction("开启鼠标穿透（右键托盘可恢复）", menu)
+        act_pass = QAction(self._t("sub_click_through"), menu)
         act_pass.triggered.connect(lambda: self.set_click_through(True))
         menu.addAction(act_pass)
 
         # Polling cadence submenu
-        rate_menu = menu.addMenu("刷新频率")
+        rate_menu = menu.addMenu(self._t("sub_rate_menu"))
         rate_menu.setStyleSheet(qss)
         r_grp = QActionGroup(rate_menu)
         r_grp.setExclusive(True)
-        for ms, label in ((350, "极速 (0.35s)"), (450, "推荐 (0.45s)"), (700, "均衡 (0.70s)"), (1000, "省电 (1.0s)")):
+        rates = (
+            ((350, "极速 (0.35s)"), (450, "推荐 (0.45s)"), (700, "均衡 (0.70s)"), (1000, "省电 (1.0s)"))
+            if resolve_ui_language(self._config.ui_language) == "zh"
+            else ((350, "Fast (0.35s)"), (450, "Recommended (0.45s)"), (700, "Balanced (0.70s)"), (1000, "Eco (1.0s)"))
+        )
+        for ms, label in rates:
             a = QAction(label, rate_menu)
             a.setCheckable(True)
             a.setChecked(self._config.subtitle_interval_ms == ms)
@@ -772,7 +790,7 @@ class SubtitleOverlayWindow(QWidget):
             rate_menu.addAction(a)
 
         # Model switch submenu
-        m_menu = menu.addMenu("翻译模型")
+        m_menu = menu.addMenu(self._bi("翻译模型", "Translation Model"))
         m_menu.setStyleSheet(qss)
         m_grp = QActionGroup(m_menu)
         m_grp.setExclusive(True)
@@ -799,7 +817,7 @@ class SubtitleOverlayWindow(QWidget):
             m_menu.addAction(a)
 
         # Language submenu
-        l_menu = menu.addMenu("目标语言")
+        l_menu = menu.addMenu(self._t("ctx_langs"))
         l_menu.setStyleSheet(qss)
         l_grp = QActionGroup(l_menu)
         l_grp.setExclusive(True)
@@ -811,14 +829,14 @@ class SubtitleOverlayWindow(QWidget):
             l_grp.addAction(a)
             l_menu.addAction(a)
 
-        act_cpu = QAction("纯 CPU 模式（不占显存）", menu)
+        act_cpu = QAction(self._t("ctx_cpu"), menu)
         act_cpu.setCheckable(True)
         act_cpu.setChecked(self._config.cpu_only)
         act_cpu.triggered.connect(lambda c: self._set_cfg("cpu_only", c))
         menu.addAction(act_cpu)
 
         act_style = QAction(
-            "切换为温润纸白样式" if self._config.subtitle_theme == "cinema" else "切换为影院黑透样式",
+            self._t("sub_style_to_paper") if self._config.subtitle_theme == "cinema" else self._t("sub_style_to_cinema"),
             menu,
         )
         act_style.triggered.connect(
@@ -829,7 +847,7 @@ class SubtitleOverlayWindow(QWidget):
         menu.addAction(act_style)
 
         menu.addSeparator()
-        act_stop = QAction("停止并关闭字幕条 (Esc / 中键)", menu)
+        act_stop = QAction(self._t("sub_stop"), menu)
         act_stop.triggered.connect(self.stop_tracking)
         menu.addAction(act_stop)
 

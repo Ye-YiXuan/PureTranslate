@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from .config import AppConfig, BUILTIN_PRESETS, PROJECT_ROOT, TARGET_LANGUAGES
-from .i18n import tr
+from .i18n import resolve_ui_language, tr
 from .popup_window import _menu_qss, clean_model_output, pangu_spacing, pick_editorial_font
 from .subtitle_tracker import _subtitle_qss
 from .translator import OllamaTranslator, StreamMetrics
@@ -235,7 +235,7 @@ class AudioSubtitleWindow(QWidget):
         self._seq_lock = threading.Lock()
         self._current_stream = ""
         self._has_translated_any = False
-        self._status_summary = "准备就绪"
+        self._status_summary = self._bi("准备就绪", "Ready")
         self._device_name = ""
 
         # Drag state
@@ -283,7 +283,7 @@ class AudioSubtitleWindow(QWidget):
         self._src_label.setVisible(self._config.subtitle_bilingual)
         lay.addWidget(self._src_label)
 
-        self._sub_label = QLabel("🎧 正在加载本地语音模型…")
+        self._sub_label = QLabel(self._bi("🎧 正在加载本地语音模型…", "🎧 Loading local speech model…"))
         self._sub_label.setObjectName("SubText")
         self._sub_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._sub_label.setWordWrap(True)
@@ -333,6 +333,9 @@ class AudioSubtitleWindow(QWidget):
         self.setWindowOpacity(max(0.30, min(1.0, self._config.subtitle_opacity)))
         self._btn_pause.setText(self._t("sub_resume") if self._paused else self._t("sub_pause"))
         self._btn_ocr_mode.setText(self._t("sub_to_ocr"))
+        self._btn_ocr_mode.setToolTip(
+            self._bi("切换到固定区域 OCR 字幕模式（适合无配音游戏）", "Switch to fixed-region OCR subtitles (ideal for silent games)")
+        )
         self._src_label.setVisible(self._config.subtitle_bilingual and bool(self._src_label.text()))
         self._hover_bar.adjustSize()
         self._fit_size()
@@ -387,9 +390,9 @@ class AudioSubtitleWindow(QWidget):
         self._current_stream = ""
         self._stop_event.clear()
         self._context_history.clear()
-        self._btn_pause.setText("暂停")
+        self._btn_pause.setText(self._t("sub_pause"))
         self._src_label.setText("")
-        self._sub_label.setText(f"🎧 正在加载本地语音模型 ({self._config.asr_model})…")
+        self._sub_label.setText(self._t("sub_loading_asr", m=self._config.asr_model))
         self._set_dimmed(True)
 
         self._fit_size()
@@ -426,15 +429,18 @@ class AudioSubtitleWindow(QWidget):
         threading.Thread(target=self._worker_loop, daemon=True).start()
         threading.Thread(target=self._capture_loop, daemon=True).start()
 
+    def _bi(self, zh: str, en: str) -> str:
+        return zh if resolve_ui_language(self._config.ui_language) == "zh" else en
+
     def toggle_pause(self) -> None:
         self._paused = not self._paused
-        self._btn_pause.setText("继续" if self._paused else "暂停")
+        self._btn_pause.setText(self._t("sub_resume") if self._paused else self._t("sub_pause"))
         if self._paused:
             self._set_dimmed(True)
-            self._status_summary = "已暂停听译"
+            self._status_summary = self._bi("已暂停听译", "Audio subtitles paused")
         else:
             self._set_dimmed(False)
-            self._status_summary = f"监听中 · {self._config.asr_model}"
+            self._status_summary = self._bi(f"监听中 · {self._config.asr_model}", f"Listening · {self._config.asr_model}")
 
     def set_click_through(self, enabled: bool) -> None:
         self._click_through = enabled
@@ -456,7 +462,9 @@ class AudioSubtitleWindow(QWidget):
 
             model_path = self._whisper_catalog.get(key)
             if model_path:
-                self._signals.status_changed.emit(f"🎧 加载本地语音模型 ({key} · CPU int8)…")
+                self._signals.status_changed.emit(
+                    self._bi(f"🎧 加载本地语音模型 ({key} · CPU int8)…", f"🎧 Loading local Whisper ({key} · CPU int8)…")
+                )
                 self._whisper_model = WhisperModel(
                     model_path,
                     device="cpu",
@@ -468,7 +476,9 @@ class AudioSubtitleWindow(QWidget):
                 # Auto-download lightweight faster-whisper into local models/faster_whisper on first use
                 dl_root = PROJECT_ROOT / "models" / "faster_whisper"
                 dl_root.mkdir(parents=True, exist_ok=True)
-                self._signals.status_changed.emit(f"🎧 首次下载语音模型 ({key})，请稍候…")
+                self._signals.status_changed.emit(
+                    self._bi(f"🎧 首次下载语音模型 ({key})，请稍候…", f"🎧 Downloading Whisper ({key}) for first use…")
+                )
                 self._whisper_model = WhisperModel(
                     key,
                     device="cpu",
@@ -502,13 +512,17 @@ class AudioSubtitleWindow(QWidget):
         try:
             import pyaudiowpatch as pyaudio
         except Exception as e:
-            self._signals.error.emit(f"缺少音频捕获模块 PyAudioWPatch: {e}")
+            self._signals.error.emit(
+                self._bi(f"缺少音频捕获模块 PyAudioWPatch: {e}", f"Missing audio capture module PyAudioWPatch: {e}")
+            )
             return
 
         all_devs = list_loopback_devices()
         self._loopback_devices = all_devs
         if not all_devs:
-            self._signals.error.emit("未检测到 Windows WASAPI 回环输出设备")
+            self._signals.error.emit(
+                self._bi("未检测到 Windows WASAPI 回环输出设备", "No Windows WASAPI loopback output device detected")
+            )
             return
 
         candidates = self._select_capture_candidates(all_devs)
@@ -561,13 +575,21 @@ class AudioSubtitleWindow(QWidget):
                     continue
 
             if not streams:
-                self._signals.error.emit("无法打开任何系统音频回环设备，请右键手动指定输出设备")
+                self._signals.error.emit(
+                    self._bi(
+                        "无法打开任何系统音频回环设备，请右键手动指定输出设备",
+                        "Could not open any WASAPI loopback device; right-click to pick an output manually",
+                    )
+                )
                 return
 
             if len(candidates) == 1:
                 self._device_name = candidates[0]["name"]
             else:
-                self._device_name = f"自动探测 ({len(streams)} 个输出设备)"
+                self._device_name = self._bi(
+                    f"自动探测 ({len(streams)} 个输出设备)",
+                    f"Auto-Detect ({len(streams)} output devices)",
+                )
 
             pre_roll: Deque[np.ndarray] = deque(maxlen=3)  # 300ms pre-roll
             utterance: List[np.ndarray] = []
@@ -678,7 +700,9 @@ class AudioSubtitleWindow(QWidget):
                         _flush_utterance()
         except Exception as e:
             if not self._stop_event.is_set():
-                self._signals.error.emit(f"系统音频捕获失败: {e}")
+                self._signals.error.emit(
+                    self._bi(f"系统音频捕获失败: {e}", f"System audio capture failed: {e}")
+                )
         finally:
             for st in streams:
                 try:
@@ -691,9 +715,7 @@ class AudioSubtitleWindow(QWidget):
     def _worker_loop(self) -> None:
         try:
             self._ensure_whisper_loaded()
-            self._signals.status_changed.emit(
-                f"🎧 等待声音信号 ({self._config.asr_model} · 自动探测播放设备，右键可手动指定)…"
-            )
+            self._signals.status_changed.emit(self._t("sub_waiting_audio", m=self._config.asr_model))
         except Exception as e:
             self._signals.error.emit(str(e))
             return
@@ -779,7 +801,7 @@ class AudioSubtitleWindow(QWidget):
         bars = min(5, int(rms * 140))
         meter = "▮" * max(1, bars) + "▯" * (5 - max(1, bars))
         self._set_dimmed(True)
-        self._sub_label.setText(f"🎧 已捕获声音 [{dev_short}] {meter} 正在识别…")
+        self._sub_label.setText(self._t("sub_captured_audio", dev=dev_short, meter=meter))
         self._fit_size()
 
     def _on_asr_ready(self, seq: int, text: str, asr_ms: float) -> None:
@@ -807,15 +829,15 @@ class AudioSubtitleWindow(QWidget):
         self._sub_label.setText(final_text)
         self._fit_size()
         total_s = (asr_ms + metrics.total_ms) / 1000.0
-        mode = "纯CPU" if self._config.cpu_only else "GPU"
-        self._status_summary = (
-            f"听译 {self._config.asr_model} ({asr_ms:.0f}ms) + {self._config.default_model} "
-            f"({metrics.total_ms:.0f}ms) · 共 {total_s:.2f}s · {mode}"
+        mode = self._t("mode_cpu") if self._config.cpu_only else self._t("mode_gpu")
+        self._status_summary = self._bi(
+            f"听译 {self._config.asr_model} ({asr_ms:.0f}ms) + {self._config.default_model} ({metrics.total_ms:.0f}ms) · 共 {total_s:.2f}s · {mode}",
+            f"ASR {self._config.asr_model} ({asr_ms:.0f}ms) + {self._config.default_model} ({metrics.total_ms:.0f}ms) · {total_s:.2f}s · {mode}",
         )
 
     def _on_error(self, msg: str) -> None:
         self._set_dimmed(True)
-        self._sub_label.setText(f"[音频字幕错误: {msg[:70]}]")
+        self._sub_label.setText(self._bi(f"[音频字幕错误: {msg[:70]}]", f"[Audio Subtitle Error: {msg[:70]}]"))
         self._fit_size()
 
     # --- PureRef Gestures & Context Menu ---
@@ -894,27 +916,36 @@ class AudioSubtitleWindow(QWidget):
         info.setEnabled(False)
         menu.addAction(info)
         if self._device_name:
-            dev_act = QAction(f"当前音源: {self._device_name.replace(' [Loopback]', '')[:38]}", menu)
+            dev_act = QAction(
+                self._bi(
+                    f"当前音源: {self._device_name.replace(' [Loopback]', '')[:38]}",
+                    f"Audio Source: {self._device_name.replace(' [Loopback]', '')[:38]}",
+                ),
+                menu,
+            )
             dev_act.setEnabled(False)
             menu.addAction(dev_act)
         menu.addSeparator()
 
-        act_pause = QAction("继续听译 (Space)" if self._paused else "暂停听译 (Space)", menu)
+        act_pause = QAction(
+            self._bi("继续听译 (Space)" if self._paused else "暂停听译 (Space)", "Resume Audio (Space)" if self._paused else "Pause Audio (Space)"),
+            menu,
+        )
         act_pause.triggered.connect(self.toggle_pause)
         menu.addAction(act_pause)
 
-        act_ocr = QAction("切换到框选 OCR 字幕模式 (Alt+R)", menu)
+        act_ocr = QAction(self._bi("切换到框选 OCR 字幕模式 (Alt+R)", "Switch to Fixed-Region OCR Subtitles (Alt+R)"), menu)
         act_ocr.triggered.connect(self._switch_to_ocr)
         menu.addAction(act_ocr)
 
         menu.addSeparator()
 
         # Audio output device switcher (crucial for SteelSeries Sonar / multi-output setups!)
-        dev_menu = menu.addMenu("选择监听的音频设备")
+        dev_menu = menu.addMenu(self._t("sub_device_menu"))
         dev_menu.setStyleSheet(qss)
         d_grp = QActionGroup(dev_menu)
         d_grp.setExclusive(True)
-        a_auto = QAction("自动探测正在出声的设备（推荐）", dev_menu)
+        a_auto = QAction(self._t("sub_device_auto"), dev_menu)
         a_auto.setCheckable(True)
         a_auto.setChecked(self._config.asr_device == "auto")
         a_auto.triggered.connect(lambda: self._select_audio_device("auto"))
@@ -933,14 +964,15 @@ class AudioSubtitleWindow(QWidget):
             dev_menu.addAction(a)
 
         # ASR Model Switcher
-        asr_menu = menu.addMenu("语音识别模型 (CPU int8)")
+        asr_menu = menu.addMenu(self._t("sub_asr_model"))
         asr_menu.setStyleSheet(qss)
         a_grp = QActionGroup(asr_menu)
         a_grp.setExclusive(True)
+        is_zh = resolve_ui_language(self._config.ui_language) == "zh"
         labels = {
-            "base": "faster-whisper-base (极速 ~0.7s)",
-            "small": "faster-whisper-small (高精度)",
-            "large-v3-turbo": "faster-whisper-large-v3-turbo (最高精度)",
+            "base": "faster-whisper-base (极速 ~0.7s)" if is_zh else "faster-whisper-base (Fast ~0.7s)",
+            "small": "faster-whisper-small (高精度)" if is_zh else "faster-whisper-small (High Accuracy)",
+            "large-v3-turbo": "faster-whisper-large-v3-turbo (最高精度)" if is_zh else "faster-whisper-large-v3-turbo (Best Quality)",
         }
         available_keys = list(self._whisper_catalog.keys()) or ["base", "small", "large-v3-turbo"]
         for key in available_keys:
@@ -951,19 +983,26 @@ class AudioSubtitleWindow(QWidget):
             a_grp.addAction(a)
             asr_menu.addAction(a)
 
-        sl_menu = menu.addMenu("视频/音频原语种")
+        sl_menu = menu.addMenu(self._t("sub_asr_lang"))
         sl_menu.setStyleSheet(qss)
         sl_grp = QActionGroup(sl_menu)
         sl_grp.setExclusive(True)
+        asr_lang_en = {
+            "auto": "Auto-Detect Spoken Language",
+            "en": "English Only (Faster & More Accurate)",
+            "ja": "Japanese Only",
+            "ko": "Korean Only",
+            "zh": "Chinese Only",
+        }
         for code, lbl in ASR_SOURCE_LANGS:
-            a = QAction(lbl, sl_menu)
+            a = QAction(lbl if is_zh else asr_lang_en.get(code, lbl), sl_menu)
             a.setCheckable(True)
             a.setChecked(code == self._config.asr_language)
             a.triggered.connect(lambda _, c=code: self._set_cfg("asr_language", c))
             sl_grp.addAction(a)
             sl_menu.addAction(a)
 
-        m_menu = menu.addMenu("翻译模型")
+        m_menu = menu.addMenu(self._bi("翻译模型", "Translation Model"))
         m_menu.setStyleSheet(qss)
         m_grp = QActionGroup(m_menu)
         m_grp.setExclusive(True)
@@ -991,30 +1030,30 @@ class AudioSubtitleWindow(QWidget):
 
         menu.addSeparator()
 
-        act_bi = QAction("双语显示（听写原文 + 中文译文）", menu)
+        act_bi = QAction(self._t("sub_bilingual"), menu)
         act_bi.setCheckable(True)
         act_bi.setChecked(self._config.subtitle_bilingual)
         act_bi.triggered.connect(lambda c: self._set_cfg("subtitle_bilingual", c))
         menu.addAction(act_bi)
 
-        act_ctx = QAction("上下文连贯（参考前 2 句）", menu)
+        act_ctx = QAction(self._t("sub_context"), menu)
         act_ctx.setCheckable(True)
         act_ctx.setChecked(self._config.subtitle_context)
         act_ctx.triggered.connect(lambda c: self._set_cfg("subtitle_context", c))
         menu.addAction(act_ctx)
 
-        act_cpu = QAction("翻译纯 CPU 模式（不占显存）", menu)
+        act_cpu = QAction(self._t("ctx_cpu"), menu)
         act_cpu.setCheckable(True)
         act_cpu.setChecked(self._config.cpu_only)
         act_cpu.triggered.connect(lambda c: self._set_cfg("cpu_only", c))
         menu.addAction(act_cpu)
 
-        act_pass = QAction("开启鼠标穿透（右键托盘可恢复）", menu)
+        act_pass = QAction(self._t("sub_click_through"), menu)
         act_pass.triggered.connect(lambda: self.set_click_through(True))
         menu.addAction(act_pass)
 
         act_style = QAction(
-            "切换为温润纸白样式" if self._config.subtitle_theme == "cinema" else "切换为影院黑透样式",
+            self._t("sub_style_to_paper") if self._config.subtitle_theme == "cinema" else self._t("sub_style_to_cinema"),
             menu,
         )
         act_style.triggered.connect(
@@ -1025,7 +1064,7 @@ class AudioSubtitleWindow(QWidget):
         menu.addAction(act_style)
 
         menu.addSeparator()
-        act_stop = QAction("停止听译并关闭 (Esc / 中键)", menu)
+        act_stop = QAction(self._t("sub_stop"), menu)
         act_stop.triggered.connect(self.stop_listening)
         menu.addAction(act_stop)
 

@@ -2,13 +2,14 @@
 
 # PureTranslate
 
-**PureRef-inspired, 100% local & offline translator suite for Windows Desktop + Chrome/Edge + Zotero 7–10.**
-Zero subscriptions. Zero API limits. Zero visual clutter.
+**Formula-Safe, Citation-Clean, 100% Local Offline Translator Suite.**
+PureRef-style Windows Desktop · Chrome/Edge Extension · Zotero 7–11 Plugin · Local OpenAI Gateway.
+*Strip academic citation clutter before translation · Render offline LaTeX equations & copy raw LaTeX source · Zero subscriptions & zero API limits.*
 
 [![Version](https://img.shields.io/badge/version-v0.6.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate/releases)
-[![CI](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml/badge.svg)](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/badge/ci-passing-0284c7?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-10b981?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--10-38bdf8?style=flat-square)](#)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--11-38bdf8?style=flat-square)](#)
 
 English | [简体中文](README.zh-CN.md)
 
@@ -16,32 +17,51 @@ English | [简体中文](README.zh-CN.md)
 
 ---
 
+## Why PureTranslate?
+
+Most open-source academic translators sit at two extremes: **batch whole-PDF re-typesetters** (`pdf2zh` / `BabelDOC`, great for generating a translated PDF file, heavy for quick paragraph-by-paragraph reading) or **plain text selection popups** (`zotero-pdf-translate`, fast to trigger, but citations like `[1, 2–4]` / `(Author et al., 2023)` pollute small models and math formulas break into messy raw symbols).
+
+PureTranslate bridges that exact gap in **one 100% local, offline suite**:
+
+| Capability | Plain Selection Translators | Whole-PDF Batch Tools | **PureTranslate `v0.6.0`** |
+| :--- | :---: | :---: | :---: |
+| **Instant PureRef selection / snip card** | Partial (sidebar/box) | Batch whole file | **Yes (Desktop · Browser · Zotero)** |
+| **Pre-translation smart citation stripping (`Hide` / `Dim` / `Keep`)** | Prompt hack only | Preserves verbatim | **Native diacritic-safe filter across all 3 clients + Gateway** |
+| **Offline LaTeX display equations + right-aligned `(7)` + Copy LaTeX** | No | PDF layout only | **Native MathML Core + Pure-Python 2× HiDPI SVG + Copy LaTeX** |
+| **Visual Formula OCR (`∑ VLM`) for scanned / complex equations** | No | External OCR | **Built-in local VLM (`qwen3.5` / `gemma4`) + Extract LaTeX** |
+| **Cross-page stitching (`+ Stitch`), Pushpin Lock & Save-to-Annotation** | No | N/A | **Native in Zotero 7–11** |
+
+---
+
 ## Suite at a Glance
 
 | Client | Highlights | Works Standalone? |
 | :--- | :--- | :---: |
-| **Windows Desktop App** (`PySide6`) | Borderless PureRef snip cards, two-column paper OCR, `Space` peek, horizontal split, image stickers, **WASAPI live audio subtitles**, **OCR subtitles**, private local history, live Typography Studio | Yes |
-| **Chrome / Edge Extension** (`MV3`) | Scroll-ahead (`2.2×`) immersive bilingual pages, selection PureRef cards, in-page snip capture, built-in DNR CORS bypass, custom typography & 5 themes | Yes *(uses local Ollama)* |
-| **Zotero 7–10 Plugin** (`.xpi`) | PureRef cards inside PDF/EPUB Reader, **cross-page / cross-column stitching (`+ Stitch`)**, **60fps paragraph scroll-follow**, horizontal split, **desktop pop-out (`↗ Pop`)**, library abstract translation | Yes *(uses local Ollama)* |
-| **Local OpenAI Gateway** (`:17432/v1`) | Exposes `/v1/models` & `/v1/chat/completions` (SSE + JSON) for **Translate for Zotero**, **pdf2zh**, or any OpenAI client — shares models, glossary, styles & history | Runs with Desktop App |
+| **Windows Desktop App** (`PySide6`) | Borderless PureRef snip cards, **2× HiDPI pure-Python SVG LaTeX math**, **`∑ VLM` visual formula OCR & Extract LaTeX**, pre-translation citation filter, two-column paper OCR, `Space` peek, horizontal split, image stickers, **WASAPI live audio subtitles**, **OCR subtitles**, private local history, live Typography Studio | Yes |
+| **Chrome / Edge Extension** (`MV3`) | Scroll-ahead (`2.2×`) citation-clean immersive bilingual pages, selection PureRef cards with **native Chromium MathML equations**, pushpin lock, Copy LaTeX, in-page snip capture, built-in DNR CORS bypass, custom typography & 5 themes | Yes *(uses local Ollama)* |
+| **Zotero 7–11 Plugin** (`.xpi`) | PureRef cards inside PDF/EPUB Reader, **pre-translation citation filter (`Hide`/`Dim`/`Keep`)**, **native MathML display equations + Copy LaTeX**, **Pushpin lock (Blue/Grey)**, **cross-page stitching (`+ Stitch`)**, **Save-to-Annotation (`Save`)**, **desktop pop-out (`↗ Pop`)**, library abstract translation | Yes *(uses local Ollama)* |
+| **Local OpenAI Gateway** (`:17432/v1`) | Exposes `/v1/models` & `/v1/chat/completions` (SSE + JSON) with **pre-translation citation filter** & `{v0}` placeholder protection for **Translate for Zotero**, **pdf2zh**, or any OpenAI client | Runs with Desktop App |
 
 ---
 
 ## Demos
 
-### 1. Desktop Screen Translation, `Space` Peek & Side-by-Side Comparison (`Alt + Q`)
+### 1. Formula-Safe & Citation-Clean Academic Translation (`v0.6.0` Highlight)
+![Formula-Safe and Citation-Clean Demo](docs/assets/demo-formula-citation-en.gif)
+
+### 2. Desktop Screen Translation, `Space` Peek & Side-by-Side Comparison (`Alt + Q`)
 ![Desktop PureRef Card Demo](docs/assets/demo-desktop-en.gif)
 
-### 2. Zotero 7–10 — Cross-Page Stitching (`+ Stitch`), Scroll-Follow & Horizontal Split
+### 3. Zotero 7–11 — Cross-Page Stitching (`+ Stitch`), Scroll-Follow & Horizontal Split
 ![Zotero Cross-Page Stitching Demo](docs/assets/demo-zotero-stitch-en.gif)
 
-### 3. Same-Card Multi-Model Compare Tabs & Live Typography / 5-Theme Studio
+### 4. Same-Card Multi-Model Compare Tabs & Live Typography / 5-Theme Studio
 ![Typography and Multi-Model Studio Demo](docs/assets/demo-typography-models-en.gif)
 
-### 4. Real-Time System Audio Live Subtitles (`Alt + A`)
+### 5. Real-Time System Audio Live Subtitles (`Alt + A`)
 ![Audio Live Subtitle Demo](docs/assets/demo-audio-subtitle-en.gif)
 
-### 5. Browser Extension — Scroll-Ahead Immersive Bilingual Translation (`Alt + B`)
+### 6. Browser Extension — Scroll-Ahead Immersive Bilingual Translation (`Alt + B`)
 ![Browser Bilingual Demo](docs/assets/demo-web-bilingual-en.gif)
 
 ---
@@ -55,10 +75,9 @@ English | [简体中文](README.zh-CN.md)
   - **Visual Formula OCR (`∑ VLM`) & Copy LaTeX Source**: Snip any complex equation or scanned paper block on Desktop (`Alt + Q`) → click **`∑ VLM`** to transcribe & translate formulas via your local vision model (`qwen3.5:4b` / `gemma4:e4b`), or right-click **`Extract LaTeX Only`** / **`Copy LaTeX Formula Source`** across all three clients for instant Overleaf/Typora pasting.
 - **Full Typography & 5-Theme Studio (Desktop + Browser + Zotero)**: Built-in live **Appearance & Typography** panel across all three clients — pair separate **Latin/digit & CJK fonts** (auto-enumerates installed system fonts on Windows with smart cross-platform fallbacks, never requiring any single font), tune **font size, line height, letter spacing, paragraph gap, max card width, opacity, and CJK-Latin auto-spacing (Pangu)** across **5 eye-friendly themes** (`Warm Paper`, `Pure White`, `Warm Sepia`, `PureRef Dark`, `Midnight Black`).
 - **Zero-Squish Source Comparison**: Hold **`Space`** for Lightroom-style in-place original preview, click **`Split`** to expand a horizontal side-by-side split pane, or spawn an independent **PureRef image sticker** (zoomable/draggable).
-- **PureTranslate for Zotero (`Zotero 7–10`)**:
+- **PureTranslate for Zotero (`Zotero 7–11`)**:
   - **Pushpin Lock & Scroll-Follow**: Smartly places PureRef cards beside the selected paragraph without covering what you are reading. A top-left pushpin icon toggles between **Pinned (Blue)** — locked against accidental drags while scrolling wide formulas and following PDF scroll at 60fps — and **Unpinned (Grey)** for smooth Pointer-Capture free dragging anywhere.
-  - **Smart Academic Citation Filter (`Hide` / `Dim` / `Keep`)**: Automatically recognizes numeric brackets (`[1, 2–4]`), author-year citations (`(Fabijańska et al., 2017; Poláček et al., 2023)`, diacritic-safe), Unicode superscripts (`¹⁻³`), and PDF-extracted superscripts (`observed.12–15`) while guarding stats/units (`p < 0.05`, `10⁻³ m²`, `Fig. 2`). Default **Hide** mode strips citations *before* sending to local models to prevent citation pollution, with one-click switching to subtle superscript **Dim** badges or **Keep**.
-  - **Rich Markdown & Zero-Dependency Offline MathML Equations**: Renders headings, bold/italic, lists, code blocks, and LaTeX math (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`) natively via Gecko's built-in MathML Core engine — automatically promoting display equations onto centered blocks with right-aligned equation numbers (`(7)` / `\tag{7}`).
+  - **Clean Non-Overlapping Compare Tabs & Auto-Dismiss Menus**: Multi-model comparison tabs sit cleanly below the top action bar with zero overlap; clicking anywhere outside any menu (including inside the PDF iframe) dismisses it immediately.
   - **Cross-Page & Cross-Column Stitching (`+ Stitch`)**: Select fragment 1 → click `+ Stitch` → flip to the next page/column and select fragment 2 → automatically repairs PDF line-end hyphens (`paral-\nlelization`) and re-translates the unified paragraph in place (with Undo).
   - Click **`Save`** to write the translation directly into a native Zotero PDF highlight annotation comment (updating in place if re-saved); click **`↗ Pop`** to pop any card (including stitched text) out into a native Windows desktop PureRef window draggable outside Zotero or onto another monitor; right-click any library item to translate its **Title & Abstract**.
 - **Built-In Local OpenAI-Compatible Gateway (`http://127.0.0.1:17432/v1`)**: Use PureTranslate as a zero-limit local backend for **Translate for Zotero** (auto-unwraps its default `🔤 ... 🔤` prompt delimiter) or **pdf2zh** (preserves `{v0}` formula placeholders), sharing your glossary, academic style, `think: false`, CPU-only switch, and local history.

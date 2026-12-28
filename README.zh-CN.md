@@ -2,13 +2,14 @@
 
 # PureTranslate
 
-**PureRef 风格的 100% 本地离线翻译套件（Windows 桌面端 + Chrome/Edge 扩展 + Zotero 7–10 插件）**
-零订阅 · 零额度限制 · 零冗余边框
+**懂公式源码、去引文污染的 100% 本地离线学术翻译套件**
+PureRef 极简交互 · Windows 桌面端 · Chrome/Edge 扩展 · Zotero 7–11 插件 · 本地 OpenAI 网关
+*译前智能剥离文献引用 · 零外网离线渲染 LaTeX 公式并一键复制源码 · 零订阅、零额度限制*
 
 [![Version](https://img.shields.io/badge/version-v0.6.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/PureTranslate/releases)
 [![CI](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml/badge.svg)](https://github.com/Ye-YiXuan/PureTranslate/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-10b981?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--10-38bdf8?style=flat-square)](#)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--11-38bdf8?style=flat-square)](#)
 
 [English](README.md) | 简体中文
 
@@ -16,32 +17,51 @@
 
 ---
 
+## 为什么做 PureTranslate？（核心差异化）
+
+目前开源学术翻译工具长期存在两极断层：**整篇 PDF 重排派**（如 `pdf2zh` / `BabelDOC`，适合批量生成译后 PDF，但精读时偏重且原样保留密集引文）；**普通划词派**（如 `zotero-pdf-translate`，触发快但公式常被压成乱码，且 `[1, 2–4]` / `(Author et al., 2023)` 极易污染本地小模型的译文）。
+
+**PureTranslate `v0.6.0`** 专门打通中间最痛的科研精读空白点：
+
+| 核心能力 | 普通划词翻译插件 | 整篇 PDF 批量重排 | **PureTranslate `v0.6.0`** |
+| :--- | :---: | :---: | :---: |
+| **PureRef 极简随划随看浮窗** | 侧边栏/割裂弹窗 | 批量生成新文件 | **三端统一（桌面 · 浏览器 · Zotero）** |
+| **译前智能文献引用去噪（`隐藏`/`淡化`/`保留`）** | 仅靠 Prompt 碰运气 | 原样保留 | **原生引文识别引擎（兼容东欧拆分重音符 `Polaˇcek`），三端 + 网关全覆盖** |
+| **离线 LaTeX 块级公式 + 右对齐 `(7)` + 复制源码** | 无 | 仅限 PDF 版面 | **原生 MathML Core + 纯 Python 2× HiDPI SVG + 一键复制 LaTeX 源码** |
+| **复杂/扫描版公式视觉识别（`∑ VLM`）** | 无 | 需外接 OCR | **内置本地 VLM 视觉公式翻译 + 纯 LaTeX 源码提取** |
+| **跨页续接（`+ 续接`）、蓝/灰图钉锁与一键存批注** | 无 | 不适用 | **Zotero 7–11 原生集成** |
+
+---
+
 ## 套件总览
 
 | 端侧组件 | 核心亮点 | 可独立使用？ |
 | :--- | :--- | :---: |
-| **Windows 桌面端**（`PySide6`） | PureRef 无边框截屏浮窗、双栏论文 OCR、`Space` 原位闪看、左右水平分栏、原图独立贴纸、**WASAPI 音频实时听译**、**OCR 追字幕**、私密本地历史、实时排版工坊 | ✅ 是 |
-| **Chrome / Edge 扩展**（`MV3`） | 向下预译 `2.2` 屏沉浸式双语、划词 PureRef 浮窗、网页框选截屏、内置 DNR 零跨域直连 Ollama、字体/行距/5 主题自定义 | ✅ 是 *（直连本机 Ollama）* |
-| **Zotero 7–10 插件**（`.xpi`） | PDF/EPUB 阅读器内 PureRef 浮窗、**跨页/跨栏无缝续接（`+ 续接`）**、**60fps 跟随段落滚动**、左右水平对照、**一键弹出窗外独立窗（`↗ 窗外`）**、右键译标题摘要 | ✅ 是 *（直连本机 Ollama）* |
-| **本地 OpenAI 网关**（`:17432/v1`） | 开放 `/v1/models` 与 `/v1/chat/completions`（流式+非流式），可直接接入 **Translate for Zotero**、**pdf2zh** 等任意 OpenAI 客户端，共享术语表/风格/历史 | 随桌面端自动启动 |
+| **Windows 桌面端**（`PySide6`） | PureRef 无边框截屏浮窗、**纯 Python 2× HiDPI SVG 离线公式渲染**、**`∑ VLM` 视觉公式识别与提取 LaTeX**、译前引文去噪、双栏论文 OCR、`Space` 原位闪看、左右分栏、原图贴纸、**WASAPI 音频听译**、**OCR 追字幕**、私密历史、实时排版工坊 | ✅ 是 |
+| **Chrome / Edge 扩展**（`MV3`） | 向下预译 `2.2` 屏**去引文沉浸式双语**、划词 PureRef 浮窗（**原生 Chromium MathML 公式** + 图钉锁定 + 复制 LaTeX）、网页框选截屏、内置 DNR 零跨域直连 Ollama、5 套护眼主题与排版自定义 | ✅ 是 *（直连本机 Ollama）* |
+| **Zotero 7–11 插件**（`.xpi`） | PDF/EPUB 阅读器内 PureRef 浮窗、**译前引文去噪（隐藏/淡化/保留）**、**原生 MathML 独立公式块 + 复制 LaTeX**、**蓝/灰图钉防误拖**、**跨页续接（`+ 续接`）**、**一键存批注（`存批注`）**、**弹出窗外（`↗ 窗外`）**、右键译标题摘要 | ✅ 是 *（直连本机 Ollama）* |
+| **本地 OpenAI 网关**（`:17432/v1`） | 开放 `/v1/models` 与 `/v1/chat/completions`（流式+非流式），内置**译前引文去噪**与 `{v0}` 公式占位符保护，可直接接入 **Translate for Zotero**、**pdf2zh** 等任意 OpenAI 客户端 | 随桌面端自动启动 |
 
 ---
 
 ## 效果演示
 
-### 1. 桌面截屏翻译、`Space` 闪看与左右并排对照（`Alt + Q`）
+### 1. 公式源码保留 + 译前智能引文去噪 + 多模型无重叠对比（`v0.6.0` 核心亮点）
+![公式保留与引文去噪演示](docs/assets/demo-formula-citation.gif)
+
+### 2. 桌面截屏翻译、`Space` 闪看与左右并排对照（`Alt + Q`）
 ![桌面 PureRef 卡片演示](docs/assets/demo-desktop.gif)
 
-### 2. Zotero 7–10 —— 跨页/跨栏无缝续接（`+ 续接`）、随段落滚动跟随与水平分栏对照
+### 3. Zotero 7–11 —— 跨页/跨栏无缝续接（`+ 续接`）、随段落滚动跟随与水平分栏对照
 ![Zotero 跨页续接演示](docs/assets/demo-zotero-stitch.gif)
 
-### 3. 同卡多模型对比标签 + 全三端外观与排版自定义（5 套主题 & 中英字体配对）
+### 4. 同卡多模型对比标签 + 全三端外观与排版自定义（5 套主题 & 中英字体配对）
 ![排版自定义与多模型对比演示](docs/assets/demo-typography-models.gif)
 
-### 4. 系统音频实时听译字幕（`Alt + A`）
+### 5. 系统音频实时听译字幕（`Alt + A`）
 ![系统音频实时听译演示](docs/assets/demo-audio-subtitle.gif)
 
-### 5. 浏览器扩展 —— 沉浸式向下随滚双语对照（`Alt + B`）
+### 6. 浏览器扩展 —— 沉浸式向下随滚双语对照（`Alt + B`）
 ![网页随滚双语演示](docs/assets/demo-web-bilingual.gif)
 
 ---
@@ -58,10 +78,9 @@
   - 按住 **`Space`** 像 Lightroom 一样原地闪看原图/原文（窗口零跳动）；
   - 点 **`对照`** 水平展开左右双栏（左原文可改字重译 / 右译文不挤压）；
   - 右键 **`原图独立贴屏`** 生成可自由缩放拖拽的真 · PureRef 截图贴纸。
-- **Zotero 7–10 独立科研阅读插件（`.xpi`）**：
-  - **图钉锁定 + 随段落滚动**：划选段落点击 **`译`** 自动靠段落左/右侧弹出不挡正文。卡片左上角提供矢量图钉图标：**蓝色图钉（默认）**锁定防误拖并 60fps 跟随 PDF 段落滚动（横向滑动超长公式不会误拖窗口），点一下切为**灰色图钉**即可流畅自由拖动，放好后再点回蓝色重新钉牢。
-  - **学术参考文献智能识别与去噪（`隐藏引用` / `淡化角标` / `原样保留`）**：精准识别方括号数字（`[1, 2–4]`）、作者年份（`(Fabijańska et al., 2017; Poláček et al., 2023)`，兼容 PDF.js 拆分音调符与中英文括号）、Unicode 上角标（`¹⁻³`）与 PDF 粘连上标（`observed.12–15`），同时严格保护统计值/单位/图表编号（`p < 0.05`、`10⁻³ m²`、`Fig. 2`）。默认 **隐藏引用** 模式在发给本地模型**之前**即剥离引用，彻底消除翻译污染；卡片底栏支持一键切回淡化角标或原样保留。
-  - **Markdown 富文本 + 零依赖离线 LaTeX 公式排版**：基于 Gecko 原生 MathML Core 离线渲染标题、粗斜体、列表、代码块与数学公式（`$...$`、`$$...$$`、`\(...\)`、`\[...\]`），自动将独立长公式提升为居中公式块，并将公式序号（如 `(7)` / `\tag{7}`）浅灰右对齐抽离出中文句子。
+- **Zotero 7–11 独立科研阅读插件（`.xpi`）**：
+  - **图钉锁定 + 随段落滚动**：划选段落点击 **`译`** 自动靠段落左/右侧弹出不挡正文。卡片左上角矢量图钉图标一键切换：**蓝色图钉（默认）**锁定防误拖并 60fps 跟随 PDF 段落滚动（横向滑动超长公式绝不误拖窗口），点一下切为**灰色图钉**即可流畅自由拖动，放好后再点回蓝色重新钉牢。
+  - **无重叠对比标签 + 点外即关菜单**：多模型对比标签独立排在顶栏下方绝不重叠；所有下拉/右键菜单支持点击 PDF 或窗外任意处立刻自动收起。
   - **跨页 / 跨栏无缝续接（`+ 续接`）**：先翻译前半段 → 点 **`+ 续接`** → 翻页/切栏划选后半段，自动修复 PDF 断词连字符（`paral-\nlelization` → `parallelization`）、拼接整句并原地重译（支持撤回续接）。
   - **一键存为 Zotero 文献批注（`存批注`）与弹出窗外（`↗ 窗外`）**：点击卡片右上角 **`存批注`**，直接将译文写入 Zotero 原生 PDF 高亮批注注释（重复保存自动原地更新不重复）；点击 **`↗ 窗外`** 可把卡片弹成桌面独立 PureRef 浮窗拖到窗外或副屏；文献列表右键支持一键 **翻译标题与摘要**。
 - **内置本地 OpenAI 兼容网关（`http://127.0.0.1:17432/v1`）**：桌面端运行时自动开放 `/v1/models` 与 `/v1/chat/completions`，可直接接入 **Translate for Zotero**（自动解包默认 `🔤 ... 🔤` 提示词）或 **pdf2zh**（自动保护 `{v0}` 公式占位符），零额度复用术语表、学术风格、关闭思考（`think: false`）、纯 CPU 模式与私密历史记录。

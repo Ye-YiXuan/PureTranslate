@@ -308,7 +308,7 @@ class ScreenTranslatorController(QObject):
         try:
             os.startfile(str(CONFIG_PATH))
         except Exception as e:
-            self.tray.showMessage("打开配置失败", str(e), QSystemTrayIcon.MessageIcon.Warning, 3000)
+            self.tray.showMessage(self._t("err_open_cfg"), str(e), QSystemTrayIcon.MessageIcon.Warning, 3000)
 
     def reload_config(self) -> None:
         fresh = AppConfig.load()
@@ -520,7 +520,7 @@ class ScreenTranslatorController(QObject):
         popup.set_snip_image(None)
         if not text:
             popup.show_for_rect(None)
-            popup.set_status("剪贴板为空")
+            popup.set_status(self._t("status_empty_clip"))
             return
         popup.set_source_text(text, show_panel=False)
         popup.clear_translation()
@@ -549,22 +549,22 @@ class ScreenTranslatorController(QObject):
 
         req_id = self._alloc_request(popup)
         if self._mode == "ocr_only":
-            popup.set_status("正在离线 OCR 识别...")
+            popup.set_status(self._t("status_ocr_running"))
             threading.Thread(target=self._run_ocr_only, args=(req_id, image), daemon=True).start()
             return
 
         if self.config.vlm_mode:
             vlm_model = self._pick_vlm_model()
-            mode_tag = "纯CPU" if self.config.cpu_only else "GPU"
-            popup.set_source_text("[看图直译模式：已直接发送截图至视觉模型]", show_panel=False)
-            popup.set_status(f"看图直译中 ({vlm_model} · {mode_tag})...")
+            mode_tag = self._t("mode_cpu") if self.config.cpu_only else self._t("mode_gpu")
+            popup.set_source_text(self._t("vlm_src_placeholder"), show_panel=False)
+            popup.set_status(self._t("status_vlm_running", model=vlm_model, mode=mode_tag))
             threading.Thread(
                 target=self._run_vlm_translate,
                 args=(req_id, image, vlm_model),
                 daemon=True,
             ).start()
         else:
-            popup.set_status("正在离线 OCR 识别...")
+            popup.set_status(self._t("status_ocr_running"))
             threading.Thread(
                 target=self._run_ocr_and_translate,
                 args=(req_id, image),
@@ -578,13 +578,13 @@ class ScreenTranslatorController(QObject):
         return self.config.vlm_model
 
     def _on_retranslate_text(self, popup: TranslationPopup, text: str) -> None:
-        popup.clear_translation("翻译中…")
+        popup.clear_translation(self._t("status_translating"))
         self._start_text_translation(popup, text, ocr_ms=0.0)
 
     def _on_retranslate_image(self, popup: TranslationPopup) -> None:
         if popup.last_image is None:
             return
-        popup.clear_translation("视觉公式/图文翻译中…")
+        popup.clear_translation(self._t("status_vlm_formula"))
         req_id = self._alloc_request(popup)
         vlm_model = self._pick_vlm_model()
         popup.set_active_model(vlm_model)
@@ -597,7 +597,7 @@ class ScreenTranslatorController(QObject):
     def _on_extract_latex_image(self, popup: TranslationPopup) -> None:
         if popup.last_image is None:
             return
-        popup.clear_translation("正在提取 LaTeX 公式…")
+        popup.clear_translation(self._t("status_extracting_latex"))
         req_id = self._alloc_request(popup)
         vlm_model = self._pick_vlm_model()
         popup.set_active_model(vlm_model)
@@ -609,8 +609,8 @@ class ScreenTranslatorController(QObject):
 
     def _start_text_translation(self, popup: TranslationPopup, text: str, ocr_ms: float) -> None:
         req_id = self._alloc_request(popup)
-        mode_tag = "纯CPU" if self.config.cpu_only else "GPU"
-        popup.set_status(f"翻译中 ({self.config.default_model} · {mode_tag})...")
+        mode_tag = self._t("mode_cpu") if self.config.cpu_only else self._t("mode_gpu")
+        popup.set_status(self._t("status_translating_model", model=self.config.default_model, mode=mode_tag))
         threading.Thread(
             target=self._run_text_translate,
             args=(req_id, text, ocr_ms),
@@ -624,7 +624,7 @@ class ScreenTranslatorController(QObject):
                 return
             self.signals.ocr_done.emit(req_id, res.text, res.elapsed_ms, True)
         except Exception as e:
-            self.signals.error.emit(req_id, f"OCR 失败: {e}")
+            self.signals.error.emit(req_id, self._t("err_ocr_failed", err=e))
 
     def _run_ocr_and_translate(self, req_id: int, image: Image.Image) -> None:
         try:
@@ -635,12 +635,12 @@ class ScreenTranslatorController(QObject):
             if not res.text.strip():
                 # Seamless auto-fallback to local VLM when OCR finds no text (formulas/art fonts)
                 vlm_model = self._pick_vlm_model()
-                self.signals.error.emit(req_id, f"OCR 未检出文字，自动切换 {vlm_model} 看图直译…")
+                self.signals.error.emit(req_id, self._t("err_ocr_fallback_vlm", model=vlm_model))
                 self._run_vlm_translate(req_id, image, vlm_model)
                 return
             self._run_text_translate(req_id, res.text, res.elapsed_ms)
         except Exception as e:
-            self.signals.error.emit(req_id, f"识别/翻译失败: {e}")
+            self.signals.error.emit(req_id, self._t("err_pipeline_failed", err=e))
 
     def _run_text_translate(self, req_id: int, text: str, ocr_ms: float) -> None:
         try:
@@ -667,7 +667,7 @@ class ScreenTranslatorController(QObject):
                 if metrics is not None:
                     self.signals.translation_done.emit(req_id, metrics, ocr_ms)
         except Exception as e:
-            self.signals.error.emit(req_id, f"Ollama 翻译失败: {e}")
+            self.signals.error.emit(req_id, self._t("err_ollama_failed", err=e))
 
     def _run_vlm_translate(
         self,
@@ -693,7 +693,7 @@ class ScreenTranslatorController(QObject):
                 if metrics is not None:
                     self.signals.translation_done.emit(req_id, metrics, 0.0)
         except Exception as e:
-            self.signals.error.emit(req_id, f"VLM 看图翻译失败: {e}")
+            self.signals.error.emit(req_id, self._t("err_vlm_failed", err=e))
 
     def _on_ocr_done(self, req_id: int, text: str, ocr_ms: float, ocr_only: bool) -> None:
         popup = self._popup_for_req(req_id)
@@ -704,14 +704,16 @@ class ScreenTranslatorController(QObject):
             if text.strip():
                 QGuiApplication.clipboard().setText(text)
                 popup.set_translation_text(text)
-                popup.set_status(f"纯 OCR · {ocr_ms:.0f}ms")
-                popup.show_toast("✓ 已复制原文")
+                popup.set_status(self._t("status_ocr_only", ocr=ocr_ms))
+                popup.show_toast(self._t("toast_copied_src"))
             else:
-                popup.set_translation_text("未识别到文字", muted=True)
-                popup.set_status(f"纯 OCR · {ocr_ms:.0f}ms")
+                popup.set_translation_text(self._t("status_no_text"), muted=True)
+                popup.set_status(self._t("status_ocr_only", ocr=ocr_ms))
         else:
-            mode_tag = "纯CPU" if self.config.cpu_only else "GPU"
-            popup.set_status(f"OCR {ocr_ms:.0f}ms · 翻译中 ({self.config.default_model} · {mode_tag})…")
+            mode_tag = self._t("mode_cpu") if self.config.cpu_only else self._t("mode_gpu")
+            popup.set_status(
+                self._t("status_ocr_then_translate", ocr=ocr_ms, model=self.config.default_model, mode=mode_tag)
+            )
 
     def _on_chunk_ready(self, req_id: int, chunk: str) -> None:
         popup = self._popup_for_req(req_id)
@@ -741,12 +743,12 @@ class ScreenTranslatorController(QObject):
         parts = [self.config.default_model]
         if ocr_ms > 0:
             parts.append(f"OCR {ocr_ms:.0f}ms")
-        parts.append(f"首字 {metrics.ttft_ms:.0f}ms")
-        parts.append(f"翻译 {metrics.total_ms / 1000:.2f}s")
+        parts.append(self._t("ttft_fmt", ms=metrics.ttft_ms))
+        parts.append(self._t("trans_fmt", s=metrics.total_ms / 1000))
         if metrics.tokens > 0 and metrics.total_ms > 0:
             tps = metrics.tokens / (metrics.total_ms / 1000.0)
             parts.append(f"{tps:.0f} tok/s")
-        mode_tag = "纯CPU" if self.config.cpu_only else "GPU"
+        mode_tag = self._t("mode_cpu") if self.config.cpu_only else self._t("mode_gpu")
         parts.append(mode_tag)
         popup.set_status(" · ".join(parts))
 
@@ -758,7 +760,7 @@ class ScreenTranslatorController(QObject):
 
     def _on_unload_vram(self, popup: Optional[TranslationPopup]) -> None:
         if popup is not None:
-            popup.set_status("正在卸载 Ollama 模型释放显存...")
+            popup.set_status(self._t("status_unloading_vram"))
 
         def job():
             cnt = self.translator.unload_all_models()
