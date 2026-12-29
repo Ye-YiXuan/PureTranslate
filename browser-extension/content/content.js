@@ -879,6 +879,10 @@
     s.textContent = `
       .local-pr-bilingual-line {
         display: block;
+        box-sizing: border-box;
+        white-space: normal;
+        word-break: break-word;
+        overflow-wrap: anywhere;
         margin-top: 6px;
         margin-bottom: 8px;
         padding: 5px 12px;
@@ -891,6 +895,10 @@
         letter-spacing: ${ls}px;
         color: inherit;
         opacity: 0.92;
+      }
+      .local-pr-bilingual-line.slt-flex-full {
+        flex: 0 0 100%;
+        width: 100%;
       }
       .local-pr-bilingual-line.loading {
         opacity: 0.52;
@@ -1446,8 +1454,52 @@
   // - Smart skip for code/nav/already-Chinese text + inline retry chip
   // =========================================================================
   const BLOCK_SELECTOR = 'p, h1, h2, h3, h4, li, blockquote, dd, figcaption, td';
+  const NESTED_CONTAINER_SELECTOR = 'p, h1, h2, h3, h4, li, ul, ol, blockquote, dd, figcaption, td, table, article, section';
   const SKIP_ANCESTOR_SELECTOR =
-    'pre, code, kbd, samp, script, style, noscript, nav, header, footer, aside, button, textarea, input, select, svg, .katex, .MathJax, [contenteditable="true"], #scilocaltranslate-host';
+    'pre, code, kbd, samp, script, style, noscript, nav, header, footer, aside, button, textarea, input, select, svg, tool-tip, .katex, .MathJax, [contenteditable="true"], #scilocaltranslate-host';
+  const HIDDEN_TEXT_SELECTOR =
+    '.local-pr-bilingual-line, button, svg, script, style, noscript, template, tool-tip, [hidden], [aria-hidden="true"], .sr-only, .visually-hidden, .visuallyhidden, .screen-reader-text, .Tooltip';
+
+  function findExistingBilingualLine(el) {
+    if (!el) return null;
+    const child = el.querySelector(':scope > .local-pr-bilingual-line');
+    if (child) return child;
+    const next = el.nextElementSibling;
+    if (next && next.classList?.contains('local-pr-bilingual-line') && next.dataset?.sltSibling === '1') {
+      return next;
+    }
+    return null;
+  }
+
+  function mountBilingualLine(el) {
+    const existing = findExistingBilingualLine(el);
+    if (existing) return existing;
+    const line = document.createElement('span');
+    line.className = 'local-pr-bilingual-line loading';
+    line.textContent = '…';
+
+    const cs = window.getComputedStyle(el);
+    const isHorizFlexOrGrid =
+      (cs.display.includes('flex') && !cs.flexDirection.startsWith('column')) ||
+      cs.display.includes('grid');
+
+    if (isHorizFlexOrGrid) {
+      const parent = el.parentElement;
+      const pcs = parent ? window.getComputedStyle(parent) : null;
+      const parentIsHorizFlex =
+        pcs && ((pcs.display.includes('flex') && !pcs.flexDirection.startsWith('column')) || pcs.display.includes('grid'));
+      if (parent && !parentIsHorizFlex) {
+        // Place cleanly beneath horizontal flex/grid row (e.g. GitHub commit title row)
+        line.dataset.sltSibling = '1';
+        el.insertAdjacentElement('afterend', line);
+        return line;
+      }
+      // Inside a wrapping flex row, occupy a full new line rather than squishing into 1-char vertical strip
+      line.classList.add('slt-flex-full');
+    }
+    el.appendChild(line);
+    return line;
+  }
 
   const bilingualEngine = {
     active: false,
@@ -1472,12 +1524,16 @@
     isEligible(el) {
       if (!(el instanceof Element)) return false;
       if (this.observed.has(el)) return false;
+      if (el.classList?.contains('local-pr-bilingual-line')) return false;
       if (el.closest(SKIP_ANCESTOR_SELECTOR)) return false;
-      if (el.querySelector('.local-pr-bilingual-line')) return false;
-      // Skip containers that wrap other block children to avoid duplicate nested translations
-      if (el.tagName === 'LI' && el.querySelector('p, blockquote')) return false;
+      if (findExistingBilingualLine(el) || el.querySelector('.local-pr-bilingual-line')) return false;
+      // Strict leaf-block rule: skip any container that wraps nested block/list/table children
+      // (prevents GitHub commit day groups & nested <li>/<h4> from being translated twice and piled together!)
+      if (el.querySelector(NESTED_CONTAINER_SELECTOR)) return false;
+      const cs = window.getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
       const rect = el.getBoundingClientRect();
-      if (rect.width < 60 || rect.height < 12) return false;
+      if (rect.width < 80 || rect.height < 12) return false;
       const text = this.extractOriginalText(el);
       if (text.length < 10 || text.length > 2200) return false;
       if (isNoiseSelection(text)) return false;
@@ -1489,14 +1545,25 @@
     },
 
     extractOriginalText(el) {
-      // Read text excluding any injected bilingual span
+      // Recursively read ONLY visible human-readable text, skipping injected bilingual spans,
+      // action buttons, SVGs, and screen-reader-only (.sr-only / hidden) accessibility descriptions.
       let out = '';
-      for (const node of el.childNodes) {
-        if (node.nodeType === Node.ELEMENT_NODE && node.classList?.contains('local-pr-bilingual-line')) {
-          continue;
+      const walk = (parent) => {
+        for (const node of parent.childNodes) {
+          if (node.nodeType === Node.TEXT_NODE) {
+            out += node.nodeValue || '';
+          } else if (node.nodeType === Node.ELEMENT_NODE) {
+            if (node.matches?.(HIDDEN_TEXT_SELECTOR)) continue;
+            const cs = window.getComputedStyle(node);
+            if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+            // Skip classic 1px x 1px clipped screen-reader accessibility text
+            if (cs.position === 'absolute' && parseFloat(cs.width) <= 2 && parseFloat(cs.height) <= 2) continue;
+            walk(node);
+            if (cs.display === 'block' || cs.display === 'flex' || node.tagName === 'BR') out += ' ';
+          }
         }
-        out += node.textContent || '';
-      }
+      };
+      walk(el);
       return out.replace(/\s+/g, ' ').trim();
     },
 
@@ -1590,18 +1657,9 @@
       const { el, text } = item;
       const key = this.cacheKey(text);
 
-      // Inject placeholder in rAF for smooth rendering
+      // Inject placeholder in rAF for smooth rendering (flexbox/grid-safe placement)
       const line = await new Promise((resolve) =>
-        requestAnimationFrame(() => {
-          let existing = el.querySelector(':scope > .local-pr-bilingual-line');
-          if (!existing) {
-            existing = document.createElement('span');
-            existing.className = 'local-pr-bilingual-line loading';
-            existing.textContent = '…';
-            el.appendChild(existing);
-          }
-          resolve(existing);
-        })
+        requestAnimationFrame(() => resolve(mountBilingualLine(el)))
       );
 
       // Instant cache hit!
@@ -1763,7 +1821,7 @@
   // --- Single Paragraph Toggle (Alt+D) ---
   function toggleBilingualOnElement(el) {
     ensureBilingualStyle();
-    const existing = el.querySelector(':scope > .local-pr-bilingual-line');
+    const existing = findExistingBilingualLine(el);
     if (existing) {
       existing.remove();
       return;
@@ -1771,10 +1829,8 @@
     const text = bilingualEngine.extractOriginalText(el);
     if (!text) return;
 
-    const line = document.createElement('span');
-    line.className = 'local-pr-bilingual-line loading';
+    const line = mountBilingualLine(el);
     line.textContent = '翻译中…';
-    el.appendChild(line);
 
     const key = bilingualEngine.cacheKey(text);
     if (bilingualEngine.cache.has(key)) {

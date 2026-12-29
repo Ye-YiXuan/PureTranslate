@@ -1,4 +1,4 @@
-"""Generate unified high-resolution SciLocalTranslate icons across Desktop, Browser, Zotero & README."""
+"""Generate unified high-resolution SciLocalTranslate icons (AB-3 Paper & Ink Layered ∑/译) across Desktop, Browser, Zotero & README."""
 from __future__ import annotations
 
 import sys
@@ -27,59 +27,26 @@ def _pick_sans_cjk_font() -> str:
 
 
 def _build_bg_svg(compact: bool = False) -> str:
-    """Crisp vector background + scientific Sigma (∑) badge (text drawn natively via Qt Sans-Serif)."""
+    """AB-3 Paper & Ink Layered emblem: warm ivory paper + back ∑ sheet + front deep-ink '译' card."""
     if compact:
+        # 16x16 optimized: crisp warm ivory squircle + bold deep-ink inner frame for maximum clarity at tiny sizes
         return """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-  <defs>
-    <linearGradient id="bg" x1="6%" y1="4%" x2="96%" y2="96%">
-      <stop offset="0%" stop-color="#0b132b"/>
-      <stop offset="52%" stop-color="#1d4ed8"/>
-      <stop offset="100%" stop-color="#06b6d4"/>
-    </linearGradient>
-  </defs>
-  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
-  <rect x="6" y="6" width="116" height="116" rx="26" fill="none" stroke="#ffffff" stroke-opacity="0.24" stroke-width="4"/>
-  <circle cx="98" cy="30" r="12" fill="#38bdf8"/>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#fafaf8"/>
+  <rect x="6" y="6" width="116" height="116" rx="26" fill="none" stroke="#94a3b8" stroke-width="5"/>
+  <rect x="18" y="18" width="92" height="92" rx="18" fill="#0f172a"/>
 </svg>"""
 
     return """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <defs>
-    <linearGradient id="bg" x1="8%" y1="4%" x2="94%" y2="96%">
-      <stop offset="0%" stop-color="#0b132b"/>
-      <stop offset="48%" stop-color="#1d4ed8"/>
-      <stop offset="100%" stop-color="#0284c7"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="84%" cy="16%" r="58%">
-      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.48"/>
-      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="badge" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#67e8f9"/>
-      <stop offset="100%" stop-color="#0ea5e9"/>
-    </linearGradient>
-    <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34"/>
-      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.08"/>
-      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.30"/>
-    </linearGradient>
-  </defs>
+  <!-- Warm ivory paper squircle -->
+  <rect x="10" y="10" width="236" height="236" rx="54" fill="#fafaf8"/>
+  <rect x="12" y="12" width="232" height="232" rx="52" fill="none" stroke="#cbd5e1" stroke-width="4"/>
 
-  <!-- Squircle body -->
-  <rect x="10" y="10" width="236" height="236" rx="54" fill="url(#bg)"/>
-  <rect x="10" y="10" width="236" height="236" rx="54" fill="url(#glow)"/>
+  <!-- Back layer: original scientific document sheet with crisp Sigma (∑) -->
+  <rect x="42" y="44" width="116" height="126" rx="19" fill="#f1f5f9" stroke="#94a3b8" stroke-width="7.5"/>
+  <path d="M 97 72 L 69 72 L 84 86 L 69 100 L 97 100" fill="none" stroke="#334155" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round"/>
 
-  <!-- Subtle scientific orbital arc accent -->
-  <path d="M 38 196 C 78 228, 178 228, 218 166" fill="none" stroke="#38bdf8" stroke-opacity="0.24" stroke-width="5" stroke-linecap="round"/>
-  <path d="M 34 86 C 68 38, 148 28, 202 54" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="3.5" stroke-linecap="round"/>
-
-  <!-- Inner glass rim -->
-  <rect x="13" y="13" width="230" height="230" rx="51" fill="none" stroke="url(#rim)" stroke-width="3"/>
-
-  <!-- Scientific Sigma (∑) emblem pill in top-right (well separated from glyph) -->
-  <rect x="156" y="32" width="70" height="70" rx="20" fill="#061229" fill-opacity="0.45"/>
-  <rect x="156" y="28" width="70" height="70" rx="20" fill="url(#badge)"/>
-  <rect x="158" y="30" width="66" height="66" rx="18" fill="none" stroke="#ffffff" stroke-opacity="0.50" stroke-width="2"/>
-  <path d="M 209 46 L 175 46 L 194 63 L 175 80 L 209 80" fill="none" stroke="#082f49" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Front layer: deep ink translated overlay block -->
+  <rect x="92" y="84" width="124" height="128" rx="21" fill="#0f172a"/>
 </svg>"""
 
 
@@ -95,22 +62,17 @@ def _render_icon(size: int, out_path: Path, font_family: str, compact: bool = Fa
     painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
     renderer.render(painter)
 
-    # Paint crisp geometric Sans-Serif '译' cleanly separated from the Sigma badge
     font = QFont(font_family)
     font.setWeight(QFont.Weight.Bold)
     if compact:
-        font.setPixelSize(76)
-        glyph_rect = QRectF(4, 10, 112, 112)
-        shadow_offset = 2.0
+        font.setPixelSize(68)
+        glyph_rect = QRectF(18, 18, 92, 92)
     else:
-        font.setPixelSize(124)
-        glyph_rect = QRectF(20, 74, 152, 152)
-        shadow_offset = 4.0
+        font.setPixelSize(84)
+        glyph_rect = QRectF(92, 84, 124, 128)
 
     painter.setFont(font)
-    painter.setPen(QColor(6, 18, 41, 105))
-    painter.drawText(glyph_rect.translated(0, shadow_offset), Qt.AlignmentFlag.AlignCenter, "译")
-    painter.setPen(QColor(255, 255, 255, 252))
+    painter.setPen(QColor("#fafaf8"))
     painter.drawText(glyph_rect, Qt.AlignmentFlag.AlignCenter, "译")
     painter.end()
 

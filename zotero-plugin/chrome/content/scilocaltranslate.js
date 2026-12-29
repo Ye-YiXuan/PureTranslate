@@ -3999,13 +3999,13 @@
           btn.title = t("SciLocalTranslate 本地翻译", "Translate with SciLocalTranslate");
           btn.style.cssText =
             "border:none;border-radius:6px;padding:3px 9px;margin:2px 4px;cursor:pointer;" +
-            "background:linear-gradient(135deg,#1d4ed8,#0284c7);color:#fff;font-size:12px;font-weight:600;line-height:1.4;" +
+            "background:#0f172a;color:#fafaf8;font-size:12px;font-weight:600;line-height:1.4;" +
             "font-family:'HarmonyOS Sans SC','Microsoft YaHei UI',sans-serif;";
           btn.addEventListener("mouseenter", () => {
-            btn.style.background = "linear-gradient(135deg,#1e40af,#0369a1)";
+            btn.style.background = "#1e293b";
           });
           btn.addEventListener("mouseleave", () => {
-            btn.style.background = "linear-gradient(135deg,#1d4ed8,#0284c7)";
+            btn.style.background = "#0f172a";
           });
           btn.addEventListener("mousedown", (ev) => ev.stopPropagation());
           btn.addEventListener("click", (ev) => {
@@ -4046,7 +4046,7 @@
           btn.title = t("SciLocalTranslate 本地翻译设置", "SciLocalTranslate Settings");
           btn.style.cssText =
             "border:none;border-radius:5px;padding:2px 8px;margin:0 4px;cursor:pointer;" +
-            "background:linear-gradient(135deg,#1d4ed8,#0284c7);color:#fff;font-size:12px;font-weight:600;line-height:1.45;" +
+            "background:#0f172a;color:#fafaf8;font-size:12px;font-weight:600;line-height:1.45;" +
             "font-family:'HarmonyOS Sans SC','Microsoft YaHei UI',sans-serif;";
           btn.addEventListener("click", (ev) => {
             ev.preventDefault();
