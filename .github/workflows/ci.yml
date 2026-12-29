@@ -80,6 +80,18 @@ jobs:
           for sz, ipath in zman["icons"].items():
               assert Image.open(zdir / ipath).size == (int(sz), int(sz))
 
+          # 3b. Verify version consistency across all clients, updater manifest, and installer
+          from app import __version__ as app_ver
+          zupd = json.loads((zdir / "update.json").read_text(encoding="utf-8"))
+          zupd_ver = zupd["addons"]["scilocaltranslate@yeyixuan.github.io"]["updates"][0]["version"]
+          zupd_link = zupd["addons"]["scilocaltranslate@yeyixuan.github.io"]["updates"][0]["update_link"]
+          iss_text = pathlib.Path("installer/SciLocalTranslate.iss").read_text(encoding="utf-8")
+          assert eman["version"] == app_ver, f"Extension version {eman['version']} != {app_ver}"
+          assert zman["version"] == app_ver, f"Zotero version {zman['version']} != {app_ver}"
+          assert zupd_ver == app_ver, f"update.json version {zupd_ver} != {app_ver}"
+          assert f"v{app_ver}/SciLocalTranslate-zotero-v{app_ver}.xpi" in zupd_link, f"update_link drift: {zupd_link}"
+          assert f'#define AppVersion "{app_ver}"' in iss_text, f"Inno Setup AppVersion != {app_ver}"
+
           # 4. Verify all README image links exist
           for rname in ("README.md", "README.zh-CN.md"):
               text = pathlib.Path(rname).read_text(encoding="utf-8")
@@ -101,29 +113,39 @@ jobs:
           print("All manifest, icon, README asset, and privacy checks passed.")
           PY
 
-      - name: Package Browser Extension (.zip) & Zotero Plugin (.xpi)
+      - name: Package Browser Extension (.zip), Zotero Plugin (.xpi), Desktop Bundle & Checksums
         run: |
           python scripts/package_extension.py
           python scripts/package_zotero.py
+          python scripts/package_desktop.py
           python - <<'PY'
           import pathlib, zipfile
-          zips = list(pathlib.Path("dist").glob("SciLocalTranslate-extension-v*.zip"))
-          xpis = list(pathlib.Path("dist").glob("SciLocalTranslate-zotero-v*.xpi"))
-          assert zips and xpis, f"Missing build outputs: {zips}, {xpis}"
-          with zipfile.ZipFile(xpis[0], "r") as zf:
+          from app import __version__ as v
+          ext_zip = pathlib.Path(f"dist/SciLocalTranslate-extension-v{v}.zip")
+          zot_xpi = pathlib.Path(f"dist/SciLocalTranslate-zotero-v{v}.xpi")
+          desk_zip = pathlib.Path(f"dist/SciLocalTranslate-desktop-v{v}-win64.zip")
+          sums_txt = pathlib.Path(f"dist/SHA256SUMS-v{v}.txt")
+          for p in (ext_zip, zot_xpi, desk_zip, sums_txt):
+              assert p.is_file(), f"Missing build output: {p}"
+          with zipfile.ZipFile(zot_xpi, "r") as zf:
               names = set(zf.namelist())
               assert "manifest.json" in names and "bootstrap.js" in names
               assert "chrome/content/scilocaltranslate.js" in names
-          print("Verified packages:", zips[0].name, xpis[0].name)
+          sums_body = sums_txt.read_text(encoding="utf-8")
+          for p in (ext_zip, zot_xpi, desk_zip):
+              assert p.name in sums_body, f"{p.name} missing from {sums_txt.name}"
+          print("Verified packages:", ext_zip.name, zot_xpi.name, desk_zip.name, sums_txt.name)
           PY
 
-      - name: Upload packaged plugins as CI artifacts
+      - name: Upload packaged release bundles as CI artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: scilocaltranslate-plugins
+          name: scilocaltranslate-release-bundles
           path: |
+            dist/SciLocalTranslate-desktop-v*-win64.zip
             dist/SciLocalTranslate-extension-v*.zip
             dist/SciLocalTranslate-zotero-v*.xpi
+            dist/SHA256SUMS-v*.txt
 
       - name: Attach packages to GitHub Release on tag push
         if: startsWith(github.ref, 'refs/tags/v')
@@ -131,5 +153,7 @@ jobs:
         with:
           generate_release_notes: true
           files: |
+            dist/SciLocalTranslate-desktop-v*-win64.zip
             dist/SciLocalTranslate-extension-v*.zip
             dist/SciLocalTranslate-zotero-v*.xpi
+            dist/SHA256SUMS-v*.txt

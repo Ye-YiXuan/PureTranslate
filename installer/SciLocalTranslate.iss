@@ -1,10 +1,10 @@
 ; SciLocalTranslate Windows Installer Script (Inno Setup 6)
 ; Prepared for v1.0.0 standalone Windows Setup distribution.
 ; Requires Inno Setup 6: winget install JRSoftware.InnoSetup
-; Build: iscc /DAppVersion=0.8.0 installer\SciLocalTranslate.iss
+; Build: iscc /DAppVersion=0.8.1 installer\SciLocalTranslate.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.8.0"
+  #define AppVersion "0.8.1"
 #endif
 
 #define AppName "SciLocalTranslate"

@@ -62,7 +62,7 @@ def _test_repetition_guard() -> None:
             break
     assert tripped_line, "Should trip once output greatly exceeds source repeat count"
 
-    # 4. Short-token flood MUST trip
+    # 4. Short-token flood MUST trip, while source-calibrated dividers MUST NOT false-trigger
     g_short = RepetitionGuard("Short test.")
     flood_res = None
     for _ in range(25):
@@ -72,6 +72,11 @@ def _test_repetition_guard() -> None:
             break
     assert flood_res is not None and flood_res.triggered, "Failed to catch short-token flood"
     assert len(flood_res.clean_text) <= 2
+
+    g_div = RepetitionGuard("Section A\n------------------------\nSection B")
+    assert not g_div.feed("第一节\n------------------------\n第二节").triggered, (
+        "False positive on source-calibrated dashed divider"
+    )
 
     print("[PASS] RepetitionGuard (normal / phrase-cycle / source-calibrated / short-flood)")
 

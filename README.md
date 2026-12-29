@@ -8,7 +8,7 @@
 Windows Desktop · In-Place Diagram Translation · Chrome/Edge Extension · Zotero 7–11 Plugin · Local OpenAI Gateway.
 *Pre-translation citation filtering · Offline LaTeX math rendering & copyable LaTeX · Layered in-place image translation · Zero cloud APIs or subscriptions.*
 
-[![Version](https://img.shields.io/badge/version-v0.8.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/SciLocalTranslate/releases)
+[![Version](https://img.shields.io/badge/version-v0.8.1-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/SciLocalTranslate/releases)
 [![CI](https://img.shields.io/badge/ci-passing-0284c7?style=flat-square)](https://github.com/Ye-YiXuan/SciLocalTranslate/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--11-38bdf8?style=flat-square)](#)
@@ -23,9 +23,9 @@ English | [简体中文](README.zh-CN.md)
 
 Most open-source academic translators sit at two ends of the spectrum: **batch whole-PDF re-typesetters** (`pdf2zh` / `BabelDOC`, well suited for generating a translated PDF file, though heavier for quick paragraph-by-paragraph reading) and **plain selection popups** (`zotero-pdf-translate`, quick to trigger, where dense in-text citations like `[1, 2–4]` / `(Author et al., 2023)` disrupt sentence flow in compact local models, formulas lose structure, and diagrams cannot be translated in place).
 
-**SciLocalTranslate `v0.8.0`** bridges that gap with a **100% local, zero-cloud pipeline** covering papers, architecture diagrams, webpages, Zotero, and real-time audio/screen subtitles:
+**SciLocalTranslate `v0.8.1`** bridges that gap with a **100% local, zero-cloud pipeline** covering papers, architecture diagrams, webpages, Zotero, and real-time audio/screen subtitles:
 
-| Capability | Plain Selection Translators | Whole-PDF Batch Tools | **SciLocalTranslate `v0.8.0`** |
+| Capability | Plain Selection Translators | Whole-PDF Batch Tools | **SciLocalTranslate `v0.8.1`** |
 | :--- | :---: | :---: | :---: |
 | **In-Place Image / Diagram Translation (Desktop + Browser Right-Click)** | No / Text beside image | PDF only | **Layered offline OpenCV + QPainter (border/gradient/formula/acronym safe, browser overlay + 1-click desktop edit handoff)** |
 | **Source-Aware Repetition Loop Breaker for Compact Local Models** | Rare | No | **Unified streaming `RepetitionGuard` across all 3 clients + Gateway, plus bilingual per-paragraph `⇄ Switch Model` retry** |
@@ -62,7 +62,7 @@ Most open-source academic translators sit at two ends of the spectrum: **batch w
 ### 4. Multi-Model Compare Tabs & Live Typography / 5-Theme Studio
 ![Typography and Multi-Model Studio Demo](docs/assets/demo-typography-models-en.gif)
 
-### 5. Real-Time System Audio Live Subtitles (`Alt + A`)
+### 5. Real-Time System Audio Live Subtitles *(Tray / Optional Hotkey)*
 ![Audio Live Subtitle Demo](docs/assets/demo-audio-subtitle-en.gif)
 
 ### 6. Browser Extension — Scroll-Ahead Immersive Bilingual Translation (`Alt + B`)
@@ -72,8 +72,9 @@ Most open-source academic translators sit at two ends of the spectrum: **batch w
 
 ## Key Features
 
-- **In-Place Diagram, Chart & UI Image Translation (`v0.7.0`, Desktop + `/image_translate`)**:
-  - Trigger seamlessly without adding new global `Alt` hotkeys: press `Alt + Q` → hit **`Tab`** (or click the top capsule) for direct in-place image translation, or click **`In-Img`** on any screenshot translation popup (which hides the text popup and opens the translated image).
+- **In-Place Diagram, Chart & UI Image Translation (`v0.7.0–v0.8.0`, Desktop + Browser + `/image_translate`)**:
+  - **Desktop**: Press `Alt + Q` → hit **`Tab`** (or click the top capsule) for direct in-place image translation, or click **`In-Img`** on any screenshot translation popup (which hides the text popup and opens the translated image).
+  - **Browser**: Hover any webpage diagram to click the **`🖼`** pill, right-click any image → **In-Place Image Translate**, or press `Alt + S` → **`Tab`** to snip a diagram region. Supports `Space` original peek, side-by-side split, live page-image overlay, compact in-card model switching, and 1-click **`Desktop Edit ↗`** handoff (`/image_open`) for double-click text editing and single-box restore.
   - **Barrier-Aware Clustering & Legend Separation**: Checks foreground ink color jumps, left-margin legend badges/icons, and box/table borders so flowchart nodes and multi-row legends stay cleanly separated without merging across arrows or dividers.
   - **Border- & Gradient-Safe Erasure**: Uses interior modal color sampling + connected-component border protection for crisp solid diagrams, and OpenCV Telea stroke inpainting for smooth gradients and textured backgrounds, paired with WCAG 2.1 (`>= 4.5`) foreground contrast checks.
   - **Smart Protection Guardrails**: Automatically preserves domain acronyms (`MLP`, `CNN`, `FFN`, `DNA`, `MRI`, `Conv2d`, `ReLU`, etc. — toggleable), axis ticks/numbers, and standalone PDF math equations untouched; supports 90° rotated Y-axis labels via `RapidOCR` orientation classification.
@@ -90,10 +91,10 @@ Most open-source academic translators sit at two ends of the spectrum: **batch w
   - **Cross-Page Stitching (`+ Stitch`), Save-to-Annotation (`Save`) & Desktop Pop-Out (`↗ Pop`)**: Stitch passages across pages/columns with automatic soft-hyphen repair (`paral-\nlelization`), save translations directly into native Zotero PDF highlight comments, pop windows out onto the desktop or a second monitor, and translate library **Title & Abstract** via right-click.
 - **Built-In Local OpenAI-Compatible Gateway (`http://127.0.0.1:17432/v1`)**: Use SciLocalTranslate as a local backend for **Translate for Zotero** (auto-unwraps its `🔤 ... 🔤` prompt delimiter) or **pdf2zh** (preserves `{v0}` formula placeholders), sharing your glossary, academic style, `think: false`, CPU-only switch, and local history.
 - **Dual Real-Time Subtitle Engines**:
-  - **`Alt + A` System Audio Live Subtitles**: Windows WASAPI loopback (no virtual cable needed, auto-detects multi-channel devices like SteelSeries Sonar) → local `faster-whisper` (CPU `int8`, zero VRAM) → contextual `HY-MT1.5` streaming subtitles.
-  - **`Alt + R` Fixed-Region OCR Subtitles**: Frame-diff gated + progressive-caption debounced OCR for unvoiced games and hardcoded subtitles.
-- **Model & Scenario Freedom + Private Local History (`Alt + H`)**: Always shows raw model IDs; hover any window to switch models (preserving comparison tabs) or scenarios without silently changing your model. History is stored in a gitignored hidden folder (`.scilocaltranslate/history.json`, automatically migrated from legacy `.puretranslate/` if present) with configurable limits (`50` / `100` / `500` / `1000`).
-- **Multi-Backend, Glossary & Benchmark**: Supports **Ollama** and OpenAI-compatible servers (**LM Studio / llama.cpp / vLLM**), custom terminology glossaries, bilingual UI (`zh` / `en`), `⚡ Benchmark`, **Pure CPU Mode** (`num_gpu=0`), and one-click **Unload VRAM**.
+  - **System Audio Live Subtitles** *(Tray / customizable hotkey)*: Windows WASAPI loopback (no virtual cable needed, auto-detects multi-channel devices like SteelSeries Sonar) → local `faster-whisper` (CPU `int8`, zero VRAM) → contextual `HY-MT1.5` streaming subtitles.
+  - **Fixed-Region OCR Subtitles** *(Tray / customizable hotkey)*: Frame-diff gated + progressive-caption debounced OCR for unvoiced games and hardcoded subtitles.
+- **Model & Scenario Freedom + Private Local History**: Always shows raw model IDs; hover any window to switch models (preserving comparison tabs) or scenarios without silently changing your model. Built-in **source-aware `RepetitionGuard`** aborts local small-model loops cleanly across all 3 clients and the local gateway. History is stored in a gitignored hidden folder (`.scilocaltranslate/history.json`, automatically migrated from legacy `.puretranslate/` if present) with configurable limits (`50` / `100` / `500` / `1000`).
+- **Multi-Backend, Glossary, Conflict Diagnostics & Benchmark**: Supports **Ollama** and OpenAI-compatible servers (**LM Studio / llama.cpp / vLLM**), custom terminology glossaries, bilingual UI (`zh` / `en`), hotkey conflict diagnostics, opt-in GitHub update check, `⚡ Benchmark`, **Pure CPU Mode** (`num_gpu=0`), and one-click **Unload VRAM**.
 
 ---
 
@@ -120,6 +121,8 @@ Reference timings measured via `benchmark.py` (warm inference, 2-sentence Englis
 - **[Ollama](https://ollama.com/)** running locally (`http://127.0.0.1:11434`)
 
 ### 1. One-Click Desktop Setup
+> **No Git needed**: You can also download `SciLocalTranslate-desktop-v0.8.1-win64.zip` directly from [Releases](https://github.com/Ye-YiXuan/SciLocalTranslate/releases) (verify with `SHA256SUMS-v0.8.1.txt`), unzip it, and run `install.bat`.
+
 ```powershell
 git clone https://github.com/Ye-YiXuan/SciLocalTranslate.git
 cd SciLocalTranslate
@@ -132,19 +135,19 @@ Launch silently to the system tray:
 - Customize fonts, spacing, and themes anytime via tray → **`🎨 Appearance & Typography…`**.
 
 ### 2. Load the Browser Extension (Chrome / Edge / Brave)
-> **No Git needed**: Download `SciLocalTranslate-extension-v0.7.0.zip` directly from [Releases](https://github.com/Ye-YiXuan/SciLocalTranslate/releases) and unzip it, or use `browser-extension/` from this repo.
+> **No Git needed**: Download `SciLocalTranslate-extension-v0.8.1.zip` directly from [Releases](https://github.com/Ye-YiXuan/SciLocalTranslate/releases) and unzip it, or use `browser-extension/` from this repo.
 
 1. Open `chrome://extensions/` (or `edge://extensions/`).
 2. Enable **Developer mode** (top right).
 3. Click **Load unpacked** and select the unzipped extension folder (or `browser-extension/`).
 
-> Works standalone with local Ollama even when the desktop app is closed. When the desktop app is running, webpage screenshot capture (`Alt + S`) automatically accelerates via its local RapidOCR bridge (`127.0.0.1:17432`).
+> Works standalone with local Ollama even when the desktop app is closed. When the desktop app is running, webpage screenshot capture (`Alt + S`) and hover/right-click in-place diagram translation automatically accelerate via its local bridge (`127.0.0.1:17432`).
 
 ### 3. Install SciLocalTranslate for Zotero (Zotero 7–11)
 
 #### Option A — Standalone Zotero Plugin (Recommended)
-1. Download `SciLocalTranslate-zotero-v0.7.0.xpi` from [Releases](https://github.com/Ye-YiXuan/SciLocalTranslate/releases) (or run `.venv\Scripts\python.exe scripts\package_zotero.py` locally).
-2. Open Zotero → **Tools → Plugins** → drag `SciLocalTranslate-zotero-v0.7.0.xpi` directly into the Plugins window (or click the gear icon → **Install Plugin From File…**).
+1. Download `SciLocalTranslate-zotero-v0.8.1.xpi` from [Releases](https://github.com/Ye-YiXuan/SciLocalTranslate/releases) (or run `.venv\Scripts\python.exe scripts\package_zotero.py` locally).
+2. Open Zotero → **Tools → Plugins** → drag `SciLocalTranslate-zotero-v0.8.1.xpi` directly into the Plugins window (or click the gear icon → **Install Plugin From File…**).
 3. Open any PDF/EPUB, select text, and click **`SLT`** (or use the **`SLT`** button on the reader toolbar for settings & **Appearance & Typography**).
 4. **Cross-page / cross-column stitching**: click **`+ Stitch`** on an open window, flip to the next page/column and select the continuation — SciLocalTranslate repairs hyphenated words and re-translates in place.
 5. **Pop out outside Zotero**: click **`↗ Pop`** (with SciLocalTranslate Desktop running) to detach the translation onto your desktop or second monitor.
@@ -162,15 +165,12 @@ Start SciLocalTranslate Desktop (`start.vbs`), then configure an OpenAI-compatib
 
 ## Shortcuts & Gestures
 
-### Desktop Global Hotkeys (customizable in `config.json`)
+### Desktop Global Hotkeys (streamlined in `v0.8.0` to avoid conflicts; all customizable in `config.json`)
 | Shortcut | Action |
 | :--- | :--- |
 | `Alt + Q` | Snip & translate region — press **`Tab`** inside the snip overlay to switch directly to **In-Place Image Translation** |
-| `Alt + A` | Real-time system audio live subtitles (WASAPI loopback + `faster-whisper`) |
-| `Alt + R` | Fixed-region OCR live subtitles (for games / hardcoded text) |
-| `Alt + W` | Snip OCR only & copy to clipboard |
 | `Alt + E` | Translate clipboard text |
-| `Alt + H` | Open private local translation history (`.scilocaltranslate/history.json`) |
+| *Tray / Optional* | **Live Audio Subtitles** (`audio_subtitle`), **Fixed-Region OCR Subtitles** (`realtime_subtitle`), **Snip OCR Only** (`snip_ocr`), **Translation History** (`history`), and **Direct In-Place Image Snip** (`snip_image_translate`) are available in the tray menu and can be bound to any hotkey in `config.json` |
 
 ### Floating Window Gestures (Desktop · Browser · Zotero)
 | Gesture | Action |
@@ -183,13 +183,12 @@ Start SciLocalTranslate Desktop (`start.vbs`), then configure an OpenAI-compatib
 | **`Alt + Wheel`** | Adjust window opacity (`45%–100%`) |
 | **Right-click** | Switch model (compare tabs), scenario, language, typography studio, restore single box / convert to `∑ VLM`, CPU-only, free VRAM |
 
-### Browser Extension Shortcuts
+### Browser Extension Shortcuts (customizable at `chrome://extensions/shortcuts`)
 | Shortcut | Action |
 | :--- | :--- |
-| `Alt + B` | Toggle immersive scroll-ahead bilingual page translation |
-| `Alt + D` | Toggle inline bilingual translation on hovered paragraph |
-| `Alt + T` | Open floating translation window for selected text or hovered paragraph |
-| `Alt + S` | In-page screenshot region translation |
+| `Alt + B` | Toggle immersive scroll-ahead bilingual page translation (supports Shadow DOM) |
+| `Alt + S` | In-page screenshot region translation — press **`Tab`** to switch between Text/Formula card and **In-Place Image Translation** |
+| *Context Menu / Optional* | **Translate Input Box** (`translate-input`, unbound by default to avoid conflicts) and **Right-Click / Hover `🖼` In-Place Diagram Translation** |
 
 ---
 
@@ -211,15 +210,18 @@ SciLocalTranslate/
 │   ├── snip_overlay.py          # Multi-monitor HiDPI snipping overlay with Tab in-place mode toggle
 │   ├── ocr_engine.py            # RapidOCR (PP-OCRv6 + rotation cls) & two-column reading order
 │   ├── translator.py            # Streaming Ollama + OpenAI-compatible client (glossary & styles)
+│   ├── stream_guard.py          # Source-aware streaming repetition loop breaker (RepetitionGuard)
+│   ├── updater.py               # Privacy-safe opt-in GitHub Releases update checker & SHA-256 verifier
 │   ├── subtitle_tracker.py      # Fixed-region OCR subtitle tracker with progressive debounce
 │   ├── audio_subtitle.py        # WASAPI loopback multi-device auto-detect + faster-whisper ASR
-│   ├── local_bridge.py          # Local HTTP /ocr, /image_translate, /popup & OpenAI gateway (:17432)
+│   ├── local_bridge.py          # Local HTTP /ocr, /image_translate, /image_open, /popup & OpenAI gateway (:17432)
 │   ├── hotkeys.py               # Native Win32 RegisterHotKey filter
 │   ├── config.py                # Config, theme presets & model registry
 │   └── assets/icon.png          # Unified application icon
 ├── browser-extension/           # Chrome / Edge Manifest V3 extension (Shadow DOM + DNR CORS)
 ├── zotero-plugin/               # Standalone Zotero 7-11 plugin (.xpi) with cross-page stitching
-├── scripts/                     # Icon generator & release packagers for Chrome (.zip) & Zotero (.xpi)
+├── installer/                   # Inno Setup 6 Windows installer script (SciLocalTranslate.iss)
+├── scripts/                     # Icon generator, offline self-check & release packagers (.zip / .xpi / SHA256SUMS)
 ├── docs/assets/                 # Logo & README animated GIF demos
 ├── start.vbs                    # Silent desktop tray launcher
 ├── start_debug.bat              # Console debug launcher

@@ -1320,6 +1320,23 @@
       else { prevL = nl; curL = 1; }
       if (curL > srcMaxConsecLines) srcMaxConsecLines = curL;
     }
+    let srcMaxShortRun = 0;
+    const srcSample = src.slice(0, 4000);
+    if (srcSample.length >= 8) {
+      for (let u = 1; u <= 4; u++) {
+        let i = 0;
+        while (i + u * 4 <= srcSample.length) {
+          const unit = srcSample.slice(i, i + u);
+          if (!unit.trim()) { i++; continue; }
+          let cnt = 1;
+          let j = i + u;
+          while (j + u <= srcSample.length && srcSample.slice(j, j + u) === unit) { cnt++; j += u; }
+          if (cnt > srcMaxShortRun) srcMaxShortRun = cnt;
+          i = cnt > 1 ? j : i + 1;
+        }
+      }
+    }
+    const minShortReps = Math.max(18, srcMaxShortRun + 10);
     const lowSrc = src.toLowerCase();
     const countSrcUnit = (unit) => {
       const core = unit.trim().toLowerCase();
@@ -1358,17 +1375,17 @@
         buf += chunk;
         if (buf.length < 24) return { triggered: false, reason: "", cleanText: buf };
 
-        // 1. Short-token flood (1..4 chars x18+)
+        // 1. Short-token flood (source-calibrated 1..4 chars)
         const tailShort = buf.slice(-256);
         const sn = tailShort.length;
         for (let u = 1; u <= 4; u++) {
-          if (sn < u * 18) continue;
+          if (sn < u * minShortReps) continue;
           const unit = tailShort.slice(sn - u);
           if (!unit.trim()) continue;
           let cnt = 1;
           let pos = sn - u;
           while (pos - u >= 0 && tailShort.slice(pos - u, pos) === unit) { cnt++; pos -= u; }
-          if (cnt >= 18) {
+          if (cnt >= minShortReps) {
             return trip(`short-flood(x${cnt})`, buf.slice(0, buf.length - (cnt - 1) * u));
           }
         }

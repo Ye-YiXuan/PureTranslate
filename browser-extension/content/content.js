@@ -2902,6 +2902,8 @@
     let translatedDataUrl = '';
     let translatedBase64 = '';
     let activeModel = settings.model;
+    let reqSeq = 0;
+    let destroyed = false;
     let zoom = 1.0;
     let splitMode = false;
     let peekOrig = false;
@@ -3048,6 +3050,8 @@
 
     const cardApi = {
       destroy: () => {
+        destroyed = true;
+        reqSeq += 1;
         window.removeEventListener('keydown', onKeyDown);
         window.removeEventListener('keyup', onKeyUp);
         window.removeEventListener('mousemove', onMove);
@@ -3088,7 +3092,7 @@
       const r = await chrome.runtime.sendMessage({
         type: 'OPEN_IMAGE_IN_DESKTOP',
         imageBase64: origBase64,
-        model: settings.model,
+        model: activeModel,
       });
       if (r?.ok) showToast('✓ 已在桌面端打开分层编辑窗');
       else showToast('请先启动桌面端 SciLocalTranslate');
@@ -3117,6 +3121,7 @@
     btnClose.addEventListener('click', () => cardApi.destroy());
 
     const runInPlaceTranslate = async (modelToUse) => {
+      const mySeq = ++reqSeq;
       activeModel = modelToUse || settings.model;
       btnModel.textContent = `${shortModelLabel(activeModel)} ▾`;
       btnModel.title = `切换翻译模型（当前：${activeModel}）`;
@@ -3137,6 +3142,7 @@
         model: activeModel,
         targetLang: settings.targetLang,
       });
+      if (destroyed || mySeq !== reqSeq) return;
 
       if (!resp?.ok) {
         if (resp?.bridgeOffline) {
@@ -3160,6 +3166,7 @@
       const probe = new Image();
       probe.src = translatedDataUrl;
       await probe.decode().catch(() => {});
+      if (destroyed || mySeq !== reqSeq) return;
       const maxInitW = Math.min(window.innerWidth * 0.72, 860);
       naturalW = Math.min(maxInitW, Math.max(280, probe.naturalWidth || 540));
 
@@ -3300,7 +3307,10 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      closeContextMenu();
+      if (activeContextMenu) {
+        closeContextMenu();
+        return;
+      }
       removeTriggerDot();
       clearInputPill();
       hideHoverImgPill();

@@ -8,7 +8,7 @@
 Windows 桌面端 · 图内就地翻译 · Chrome/Edge 扩展 · Zotero 7–11 插件 · 本地 OpenAI 网关
 *译前可选隐藏或淡化文内引用 · 离线渲染 LaTeX 公式并支持复制源码 · 分层可编辑图内翻译 · 零云端 API 与订阅限制*
 
-[![Version](https://img.shields.io/badge/version-v0.8.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/SciLocalTranslate/releases)
+[![Version](https://img.shields.io/badge/version-v0.8.1-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/SciLocalTranslate/releases)
 [![CI](https://img.shields.io/badge/ci-passing-0284c7?style=flat-square)](https://github.com/Ye-YiXuan/SciLocalTranslate/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--11-38bdf8?style=flat-square)](#)
@@ -23,9 +23,9 @@ Windows 桌面端 · 图内就地翻译 · Chrome/Edge 扩展 · Zotero 7–11 �
 
 现有开源学术翻译工具主要分为两类：**整篇 PDF 重排工具**（如 `pdf2zh` / `BabelDOC`，适合批量输出译后文档，但在逐段精读时流程偏重）；**常规划词工具**（如 `zotero-pdf-translate`，触发快捷，但数学公式难以保持结构，密集的 `[1, 2–4]` / `(Author et al., 2023)` 引文容易打断本地小模型的断句与译文连贯性，且无法保留原图版面直接翻译架构图/流程图）。
 
-**SciLocalTranslate `v0.8.0`** 专注于两者之间的高频科研与全桌面翻译场景，**从 OCR、语音识别、大模型推理到公式渲染与图内擦除重绘全链路 100% 本地离线运行**：
+**SciLocalTranslate `v0.8.1`** 专注于两者之间的高频科研与全桌面翻译场景，**从 OCR、语音识别、大模型推理到公式渲染与图内擦除重绘全链路 100% 本地离线运行**：
 
-| 核心能力 | 常规划词翻译插件 | 整篇 PDF 批量重排 | **SciLocalTranslate `v0.8.0`** |
+| 核心能力 | 常规划词翻译插件 | 整篇 PDF 批量重排 | **SciLocalTranslate `v0.8.1`** |
 | :--- | :---: | :---: | :---: |
 | **图内就地翻译（桌面端 + 浏览器右键原图/框选协同）** | 无 / 仅旁显文本 | 仅限 PDF | **分层离线 OpenCV + QPainter（保边框/渐变/90° 竖轴/公式/缩写，支持网页直出并一键发往桌面双击改字）** |
 | **本地小模型复读死循环熔断（原文重复防误杀）** | 极少支持 | 无 | **四端 + 网关统一流式 `RepetitionGuard` + 双语单段 `⇄ 换模型` 补译** |
@@ -62,7 +62,7 @@ Windows 桌面端 · 图内就地翻译 · Chrome/Edge 扩展 · Zotero 7–11 �
 ### 4. 同窗多模型对比标签 + 全三端外观与排版自定义（5 套主题 & 中英字体配对）
 ![排版自定义与多模型对比演示](docs/assets/demo-typography-models.gif)
 
-### 5. 系统音频实时听译字幕（`Alt + A`）
+### 5. 系统音频实时听译字幕（托盘菜单 / 可选热键）
 ![系统音频实时听译演示](docs/assets/demo-audio-subtitle.gif)
 
 ### 6. 浏览器扩展 —— 沉浸式向下随滚双语对照（`Alt + B`）
@@ -72,8 +72,9 @@ Windows 桌面端 · 图内就地翻译 · Chrome/Edge 扩展 · Zotero 7–11 �
 
 ## 核心特性
 
-- **分层可编辑图内就地翻译（`v0.7.0`，桌面端 + `/image_translate`）**：
-  - **零新增默认 `Alt` 热键**：按 `Alt + Q` 进入截屏遮罩后按 **`Tab`**（或点顶部胶囊）一步直达图内翻译；也可在常规截屏浮窗顶栏点击 **`图内`**（自动隐藏原文字浮窗，弹出高清译图窗）。
+- **分层可编辑图内就地翻译（`v0.7.0–v0.8.0`，桌面端 + 浏览器 + `/image_translate`）**：
+  - **桌面端**：按 `Alt + Q` 进入截屏遮罩后按 **`Tab`**（或点顶部胶囊）一步直达图内翻译；也可在常规截屏浮窗顶栏点击 **`图内`**（自动隐藏原文字浮窗，弹出高清译图窗）。
+  - **浏览器端**：鼠标悬停网页大图即可点右上角 **`🖼 译图`** 胶囊，或右键图片选择图内就地翻译，亦可在 `Alt + S` 框选时按 **`Tab`** 切为图内模式；支持 `Space` 闪看原图、左右对照、直接覆叠原图、浮层内切换模型，以及一键 **`桌面编辑 ↗`**（`/image_open`）发往桌面端双击改字或单框还原。
   - **视觉屏障与图例分行识别**：结合前景色跳变、左侧图例徽标/图标检测与边框/表格线阻隔判断，确保论文架构图节点与多行图例各自独立对齐，不跨箭头串框、不粘连图例。
   - **保边框与无缝渐变擦除**：纯色节点采用框内主色众数采样 + 连通域框线保护精准擦除（不误伤紧贴文字的橙/蓝/灰细边框），渐变横幅与复杂底图自动启用 OpenCV Telea 笔画修复，配合 WCAG 2.1（`≥ 4.5`）对比度校验杜绝隐身字。
   - **科研内容防误伤护栏**：默认保留各领域英文缩写（`MLP`/`CNN`/`FFN`/`DNA`/`MRI`/`Conv2d`/`ReLU` 等，支持右键切换全翻）、坐标数字与独立 PDF 数学公式原样不动；开启轻量方向分类器精准识别折线图 90° 竖排 Y 轴并按原角度回绘。
@@ -90,10 +91,10 @@ Windows 桌面端 · 图内就地翻译 · Chrome/Edge 扩展 · Zotero 7–11 �
   - **跨页 / 跨栏无缝续接（`+ 续接`）、存批注（`存批注`）与弹出窗外（`↗ 窗外`）**：自动修复 PDF 断词连字符（`paral-\nlelization` → `parallelization`）合并重译；一键将译文写入 Zotero 原生 PDF 高亮批注注释；点击 **`↗ 窗外`** 可弹成桌面独立浮窗拖到副屏；文献列表右键支持一键 **翻译标题与摘要**。
 - **内置本地 OpenAI 兼容网关（`http://127.0.0.1:17432/v1`）**：桌面端运行时自动开放 `/v1/models` 与 `/v1/chat/completions`，可直接接入 **Translate for Zotero**（自动解包 `🔤 ... 🔤` 提示词）或 **pdf2zh**（自动保护 `{v0}` 公式占位符），零额度复用术语表、学术风格、关闭思考（`think: false`）、纯 CPU 模式与私密历史记录。
 - **音频听译 + OCR 双引擎实时字幕**：
-  - **`Alt + A` 系统音频实时听译**：Windows 原生 WASAPI 回环监听（免虚拟声卡，自动探测 SteelSeries Sonar 等多声道播放设备）→ 本地 `faster-whisper`（纯 CPU `int8`，零显存占用）→ `HY-MT1.5` 带前文语境流式译出。
-  - **`Alt + R` 固定区域 OCR 追字幕**：像素帧差门控 + 逐词生长防抖 + 文本去重，适合无配音游戏与硬字幕。
-- **模型与场景自选 + 同窗多模型对比 + 本地私密历史（`Alt + H`）**：始终显示模型原始名称，绝不暗中自动换模型，同窗换模型重译自动保留多模型对比标签；翻译记录静默保存在 `.gitignore` 忽略的隐藏目录 `.scilocaltranslate/history.json`（自动无缝迁移旧版 `.puretranslate/` 记录），支持检索与设置容量（`50 / 100 / 500 / 1000` 条）。
-- **多后端、自定义术语表与测速**：同时支持 **Ollama** 与 **OpenAI 兼容接口（LM Studio / llama.cpp / vLLM）**，内置 `⚡ 测速`、中英双语界面（`i18n`）、**纯 CPU 模式**与一键 **释放显存**。
+  - **系统音频实时听译** *（托盘菜单启动，可在 `config.json` 自定义热键）*：Windows 原生 WASAPI 回环监听（免虚拟声卡，自动探测 SteelSeries Sonar 等多声道播放设备）→ 本地 `faster-whisper`（纯 CPU `int8`，零显存占用）→ `HY-MT1.5` 带前文语境流式译出。
+  - **固定区域 OCR 追字幕** *（托盘菜单启动，可在 `config.json` 自定义热键）*：像素帧差门控 + 逐词生长防抖 + 文本去重，适合无配音游戏与硬字幕。
+- **模型与场景自选 + 复读熔断 + 本地私密历史**：始终显示模型原始名称，绝不暗中自动换模型，同窗换模型重译自动保留多模型对比标签；四端与网关统一内置 **原文校准的流式 `RepetitionGuard`**，自动拦截本地小模型复读死循环；翻译记录静默保存在 `.gitignore` 忽略的隐藏目录 `.scilocaltranslate/history.json`（自动无缝迁移旧版 `.puretranslate/` 记录），支持检索与设置容量（`50 / 100 / 500 / 1000` 条）。
+- **多后端、自定义术语表、热键冲突诊断与测速**：同时支持 **Ollama** 与 **OpenAI 兼容接口（LM Studio / llama.cpp / vLLM）**，内置热键冲突常驻诊断、手动检查 GitHub 更新、`⚡ 测速`、中英双语界面（`i18n`）、**纯 CPU 模式**与一键 **释放显存**。
 
 ---
 
@@ -120,6 +121,8 @@ Windows 桌面端 · 图内就地翻译 · Chrome/Edge 扩展 · Zotero 7–11 �
 - 本机安装并运行 **[Ollama](https://ollama.com/)**（默认 `http://127.0.0.1:11434`）
 
 ### 1. 一键安装桌面端
+> **免 Git 便携包**：也可直接从 [Releases](https://github.com/Ye-YiXuan/SciLocalTranslate/releases) 下载 `SciLocalTranslate-desktop-v0.8.1-win64.zip`（附 `SHA256SUMS-v0.8.1.txt` 校验），解压后运行 `install.bat`。
+
 ```powershell
 git clone https://github.com/Ye-YiXuan/SciLocalTranslate.git
 cd SciLocalTranslate
@@ -131,18 +134,18 @@ cd SciLocalTranslate
 - 托盘右键或浮窗右键点 **`🎨 外观与排版自定义…`** 即可实时定制字体、行距、字距与主题。
 
 ### 2. 安装浏览器扩展（Chrome / Edge / Brave 通用）
-> **免 Git 懒人安装**：可直接从 [Releases](https://github.com/Ye-YiXuan/SciLocalTranslate/releases) 下载 `SciLocalTranslate-extension-v0.7.0.zip` 解压加载，无需克隆仓库。
+> **免 Git 懒人安装**：可直接从 [Releases](https://github.com/Ye-YiXuan/SciLocalTranslate/releases) 下载 `SciLocalTranslate-extension-v0.8.1.zip` 解压加载，无需克隆仓库。
 
 1. 浏览器地址栏打开 `chrome://extensions/`（Edge 打开 `edge://extensions/`）。
 2. 开启右上角 **「开发者模式」**。
 3. 点击 **「加载已解压的扩展程序」**，选择解压后的插件目录（或项目里的 `browser-extension` 目录）即可。
 
-> **独立可用**：即使不启动 Python 桌面端，浏览器插件也能直连本机 Ollama 完成划词与整页双语翻译；同时开着桌面端时，网页内框选截屏（`Alt + S`）会自动调用本地 RapidOCR 服务桥（`127.0.0.1:17432`）加速。
+> **独立可用**：即使不启动 Python 桌面端，浏览器插件也能直连本机 Ollama 完成划词与整页双语翻译；同时开着桌面端时，网页内框选截屏（`Alt + S`）及悬停/右键图内就地翻译会自动调用本地服务桥（`127.0.0.1:17432`）加速。
 
 ### 3. 安装 Zotero 插件（支持 Zotero 7–11）
 
 #### 方案一：安装 SciLocalTranslate for Zotero 独立插件（推荐）
-1. 从 [Releases](https://github.com/Ye-YiXuan/SciLocalTranslate/releases) 下载 `SciLocalTranslate-zotero-v0.7.0.xpi`（或本地运行 `.venv\Scripts\python.exe scripts\package_zotero.py` 生成）。
+1. 从 [Releases](https://github.com/Ye-YiXuan/SciLocalTranslate/releases) 下载 `SciLocalTranslate-zotero-v0.8.1.xpi`（或本地运行 `.venv\Scripts\python.exe scripts\package_zotero.py` 生成）。
 2. 打开 Zotero → **工具（Tools）→ 插件（Plugins）** → 直接把 `.xpi` 拖进插件窗口（或点右上角齿轮 → **Install Plugin From File…**）。
 3. 打开任意 PDF / EPUB，划选段落点击 **`译`** 弹出无边框浮窗（顶部工具栏蓝色 **`译`** 按钮可随时打开设置与 **🎨 外观与排版自定义**）。
 4. **跨页 / 跨栏续接**：先翻译前半段 → 点 **`+ 续接`** → 翻到下一页划选后半段，自动修复断词连字符、合并整句并原地重译。
@@ -161,15 +164,12 @@ cd SciLocalTranslate
 
 ## 快捷键与交互手势
 
-### 桌面端全局热键（可在 `config.json` 自定义）
+### 桌面端全局热键（`v0.8.0` 已精简默认绑定以减少冲突，均可在 `config.json` 自定义）
 | 快捷键 | 功能 |
 | :--- | :--- |
 | `Alt + Q` | 框选截屏翻译（截屏遮罩内按 **`Tab`** 可直接切换为 **图内就地翻译**） |
-| `Alt + A` | 系统音频实时听译字幕（WASAPI 回环 + `faster-whisper`） |
-| `Alt + R` | 固定区域 OCR 实时追字幕（适合无配音文字游戏 / 硬字幕） |
-| `Alt + W` | 框选纯 OCR 提取文字并自动复制到剪贴板 |
 | `Alt + E` | 直接翻译当前剪贴板内容 |
-| `Alt + H` | 打开本地私密翻译历史（支持 50 / 100 / 500 / 1000 条上限与搜索） |
+| *托盘菜单 / 可选绑定* | **系统音频听译**（`audio_subtitle`）、**固定区域 OCR 追字幕**（`realtime_subtitle`）、**纯 OCR 提取**（`snip_ocr`）、**本地私密历史**（`history`）与 **直接图内截屏**（`snip_image_translate`）均在托盘菜单一键触发，也可在 `config.json` 自由绑定热键 |
 
 ### 悬浮窗手势（桌面端 · 浏览器 · Zotero 通用）
 | 手势 | 效果 |
@@ -182,13 +182,12 @@ cd SciLocalTranslate
 | **`Alt + 滚轮`** | 调节窗口透明度（45%–100%） |
 | **右键单击** | 切换模型（保留多模型对比标签）、切换场景/语种、外观排版工坊、左右对照、图内单框还原/转 `∑ VLM`、纯 CPU 模式、释放显存 |
 
-### 浏览器页内快捷键
+### 浏览器扩展快捷键（可在 `chrome://extensions/shortcuts` 自定义）
 | 快捷键 | 功能 |
 | :--- | :--- |
-| `Alt + B` | 开启/关闭整页随滚双语对照（向下自动预译 2.2 屏） |
-| `Alt + D` | 切换鼠标悬停段落的下方双语译文 |
-| `Alt + T` | 呼出悬浮译窗翻译选中文本或悬停段落 |
-| `Alt + S` | 网页内框选图片/图表/PDF 截屏翻译 |
+| `Alt + B` | 开启/关闭整页随滚双语对照（向下自动预译 2.2 屏，兼容 Shadow DOM） |
+| `Alt + S` | 网页内框选图片/图表/PDF 截屏翻译（遮罩内按 **`Tab`** 切换文字浮窗 / **图内就地翻译**） |
+| *右键菜单 / 可选绑定* | **离线输入框翻译**（`translate-input`，默认不占用快捷键，可自行绑定）与 **网页大图悬停 `🖼 译图` / 右键图内翻译** |
 
 ---
 

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "SciLocalTranslate",
   "short_name": "SciLocalTranslate",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "100% 本地离线的科研与网页翻译扩展：支持右键图内就地翻译、引文过滤、离线 MathML 公式、随滚双语、复读熔断、输入框翻译与划词浮窗。",
   "icons": {
     "16": "icons/icon-16.png",

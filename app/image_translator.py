@@ -1150,9 +1150,11 @@ def _translate_single_text(
     translation_style: str,
     custom_styles: Optional[Dict[str, str]],
     should_cancel: Optional[Callable[[], bool]] = None,
+    enable_repetition_guard: bool = True,
 ) -> str:
     chunks: List[str] = []
-    for chunk, _metrics in translator.translate_stream(
+    rep_clean = ""
+    for chunk, metrics in translator.translate_stream(
         text=text,
         model_id=model_id,
         target_lang=target_lang,
@@ -1162,12 +1164,15 @@ def _translate_single_text(
         glossary=glossary,
         translation_style=translation_style,
         custom_styles=custom_styles,
+        enable_repetition_guard=enable_repetition_guard,
     ):
         if should_cancel and should_cancel():
             return ""
         if chunk:
             chunks.append(chunk)
-    return _clean_block_translation("".join(chunks))
+        if metrics is not None and metrics.aborted_repetition and metrics.clean_text:
+            rep_clean = metrics.clean_text
+    return _clean_block_translation(rep_clean or "".join(chunks))
 
 
 def _try_llm_json_batch(
@@ -1278,6 +1283,7 @@ def translate_image_blocks(
     should_cancel: Optional[Callable[[], bool]] = None,
     on_progress: Optional[Callable[[int, int], None]] = None,
     single_translate_fn: Optional[Callable[[str], str]] = None,
+    enable_repetition_guard: bool = True,
 ) -> float:
     """Translate all active blocks with deduplication & model-aware misalignment protection."""
     t0 = time.perf_counter()
@@ -1364,6 +1370,7 @@ def translate_image_blocks(
                     translation_style=translation_style,
                     custom_styles=custom_styles,
                     should_cancel=should_cancel,
+                    enable_repetition_guard=enable_repetition_guard,
                 )
                 if out:
                     _assign(txt, out)
@@ -1382,6 +1389,7 @@ def translate_image_blocks(
                         translation_style,
                         custom_styles,
                         should_cancel,
+                        enable_repetition_guard,
                     ): txt
                     for txt in pending_single
                 }
@@ -1481,6 +1489,7 @@ class InPlaceImageTranslator:
             should_cancel=should_cancel,
             on_progress=on_progress,
             single_translate_fn=single_translate_fn,
+            enable_repetition_guard=getattr(config, "enable_repetition_guard", True),
         )
         return result
 

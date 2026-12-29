@@ -117,6 +117,8 @@ class ScreenTranslatorController(QObject):
         self._req_counter = 0
         self._req_lock = threading.Lock()
         self._req_to_popup: Dict[int, TranslationPopup] = {}
+        self._req_to_model: Dict[int, str] = {}
+        self._req_is_vlm: Dict[int, bool] = {}
         self._popup_active_req: Dict[int, int] = {}  # id(popup) -> latest req_id
         self._img_req_counter = 0
         self._img_req_to_win: Dict[int, TranslatedImageWindow] = {}
@@ -569,6 +571,15 @@ class ScreenTranslatorController(QObject):
             self._popup_active_req[id(popup)] = rid
             return rid
 
+    def _set_req_meta(self, req_id: int, model_id: str, is_vlm: bool = False) -> None:
+        with self._req_lock:
+            self._req_to_model[req_id] = model_id
+            self._req_is_vlm[req_id] = is_vlm
+
+    def _pop_req_meta(self, req_id: int) -> tuple[str, bool]:
+        with self._req_lock:
+            return self._req_to_model.pop(req_id, ""), self._req_is_vlm.pop(req_id, False)
+
     def _is_stale(self, req_id: int) -> bool:
         with self._req_lock:
             popup = self._req_to_popup.get(req_id)
@@ -716,6 +727,7 @@ class ScreenTranslatorController(QObject):
         if self.config.vlm_mode:
             vlm_model = self._pick_vlm_model()
             mode_tag = self._t("mode_cpu") if self.config.cpu_only else self._t("mode_gpu")
+            popup.set_active_model(vlm_model)
             popup.set_source_text(self._t("vlm_src_placeholder"), show_panel=False)
             popup.set_status(self._t("status_vlm_running", model=vlm_model, mode=mode_tag))
             threading.Thread(
@@ -1101,6 +1113,8 @@ class ScreenTranslatorController(QObject):
 
     def _run_text_translate(self, req_id: int, text: str, ocr_ms: float) -> None:
         try:
+            model_id = self.config.default_model
+            self._set_req_meta(req_id, model_id, is_vlm=False)
             effective_text = text
             if getattr(self.config, "citation_mode", "hide") == "hide":
                 stripped, _hits = strip_citations(text)
@@ -1108,7 +1122,7 @@ class ScreenTranslatorController(QObject):
                     effective_text = stripped
             for chunk, metrics in self.translator.translate_stream(
                 text=effective_text,
-                model_id=self.config.default_model,
+                model_id=model_id,
                 target_lang=self.config.target_lang,
                 cpu_only=self.config.cpu_only,
                 keep_alive=self.config.keep_alive,
@@ -1135,6 +1149,7 @@ class ScreenTranslatorController(QObject):
         extract_latex_only: bool = False,
     ) -> None:
         try:
+            self._set_req_meta(req_id, vlm_model, is_vlm=True)
             for chunk, metrics in self.translator.translate_image_stream(
                 image=image,
                 model_id=vlm_model,
@@ -1183,8 +1198,12 @@ class ScreenTranslatorController(QObject):
     def _on_translation_done(self, req_id: int, metrics: StreamMetrics, ocr_ms: float) -> None:
         popup = self._popup_for_req(req_id)
         if popup is None:
+            self._pop_req_meta(req_id)
             return
-        model_used = self.config.default_model
+        req_model, is_vlm = self._pop_req_meta(req_id)
+        model_used = req_model or self.config.default_model
+        if is_vlm:
+            popup.set_active_model(model_used)
         if metrics.aborted_repetition and metrics.clean_text:
             popup.set_translation_text(metrics.clean_text)
         popup.finalize_translation(model_used)
@@ -1195,13 +1214,13 @@ class ScreenTranslatorController(QObject):
                 translation=txt,
                 model=model_used,
                 style=self.config.translation_style,
-                kind="vlm" if self.config.vlm_mode else ("snip" if ocr_ms > 0 else "clipboard"),
+                kind="vlm" if (is_vlm or self.config.vlm_mode) else ("snip" if ocr_ms > 0 else "clipboard"),
             )
             if self._history_win is not None and self._history_win.isVisible():
                 self._history_win.refresh_list()
         if self.config.auto_copy_translation and txt:
             QGuiApplication.clipboard().setText(txt)
-        parts = [self.config.default_model]
+        parts = [model_used]
         if ocr_ms > 0:
             parts.append(f"OCR {ocr_ms:.0f}ms")
         parts.append(self._t("ttft_fmt", ms=metrics.ttft_ms))

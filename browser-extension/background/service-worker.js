@@ -188,6 +188,23 @@ function createRepetitionGuard(sourceText) {
     else { prevL = nl; curL = 1; }
     if (curL > srcMaxConsecLines) srcMaxConsecLines = curL;
   }
+  let srcMaxShortRun = 0;
+  const srcSample = src.slice(0, 4000);
+  if (srcSample.length >= 8) {
+    for (let u = 1; u <= 4; u++) {
+      let i = 0;
+      while (i + u * 4 <= srcSample.length) {
+        const unit = srcSample.slice(i, i + u);
+        if (!unit.trim()) { i++; continue; }
+        let cnt = 1;
+        let j = i + u;
+        while (j + u <= srcSample.length && srcSample.slice(j, j + u) === unit) { cnt++; j += u; }
+        if (cnt > srcMaxShortRun) srcMaxShortRun = cnt;
+        i = cnt > 1 ? j : i + 1;
+      }
+    }
+  }
+  const minShortReps = Math.max(18, srcMaxShortRun + 10);
   const lowSrc = src.toLowerCase();
   const countSrcUnit = (unit) => {
     const core = unit.trim().toLowerCase();
@@ -229,13 +246,13 @@ function createRepetitionGuard(sourceText) {
       const tailShort = buf.slice(-256);
       const sn = tailShort.length;
       for (let u = 1; u <= 4; u++) {
-        if (sn < u * 18) continue;
+        if (sn < u * minShortReps) continue;
         const unit = tailShort.slice(sn - u);
         if (!unit.trim()) continue;
         let cnt = 1;
         let pos = sn - u;
         while (pos - u >= 0 && tailShort.slice(pos - u, pos) === unit) { cnt++; pos -= u; }
-        if (cnt >= 18) return trip(`short-flood(x${cnt})`, buf.slice(0, buf.length - (cnt - 1) * u));
+        if (cnt >= minShortReps) return trip(`short-flood(x${cnt})`, buf.slice(0, buf.length - (cnt - 1) * u));
       }
 
       if (buf.includes('\n')) {
@@ -472,6 +489,32 @@ async function streamOllamaChat(ollamaUrl, payload, onChunk, signal, sourceText 
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
 
+  const processLine = async (line) => {
+    if (!line.trim()) return false;
+    const obj = JSON.parse(line);
+    const content = obj?.message?.content || '';
+    if (content) {
+      if (!ttftMs) ttftMs = performance.now() - t0;
+      tokens += 1;
+      const gres = guard.feed(content);
+      if (gres.triggered) {
+        abortedRepetition = true;
+        cleanText = gres.cleanText;
+        try {
+          await reader.cancel();
+        } catch {
+          // ignore
+        }
+        return true;
+      }
+      onChunk(content);
+    }
+    if (obj.done && typeof obj.eval_count === 'number' && obj.eval_count > 0) {
+      tokens = obj.eval_count;
+    }
+    return false;
+  };
+
   outer: while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -479,28 +522,14 @@ async function streamOllamaChat(ollamaUrl, payload, onChunk, signal, sourceText 
     const lines = buffer.split('\n');
     buffer = lines.pop() || '';
     for (const line of lines) {
-      if (!line.trim()) continue;
-      const obj = JSON.parse(line);
-      const content = obj?.message?.content || '';
-      if (content) {
-        if (!ttftMs) ttftMs = performance.now() - t0;
-        tokens += 1;
-        const gres = guard.feed(content);
-        if (gres.triggered) {
-          abortedRepetition = true;
-          cleanText = gres.cleanText;
-          try {
-            await reader.cancel();
-          } catch {
-            // ignore
-          }
-          break outer;
-        }
-        onChunk(content);
-      }
-      if (obj.done && typeof obj.eval_count === 'number' && obj.eval_count > 0) {
-        tokens = obj.eval_count;
-      }
+      if (await processLine(line)) break outer;
+    }
+  }
+  if (!abortedRepetition && buffer.trim()) {
+    try {
+      await processLine(buffer);
+    } catch {
+      // ignore partial trailing fragment
     }
   }
 
@@ -700,7 +729,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           payload,
           (c) => {
             out += c;
-          }
+          },
+          undefined,
+          sample
         );
         const genSec = Math.max(0.05, (metrics.totalMs - metrics.ttftMs) / 1000);
         const tps = metrics.tokens > 0 ? Math.round((metrics.tokens / genSec) * 10) / 10 : 0;
