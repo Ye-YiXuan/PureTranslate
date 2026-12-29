@@ -8,7 +8,7 @@
 Windows Desktop · In-Place Diagram Translation · Chrome/Edge Extension · Zotero 7–11 Plugin · Local OpenAI Gateway.
 *Pre-translation citation filtering · Offline LaTeX math rendering & copyable LaTeX · Layered in-place image translation · Zero cloud APIs or subscriptions.*
 
-[![Version](https://img.shields.io/badge/version-v0.7.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/SciLocalTranslate/releases)
+[![Version](https://img.shields.io/badge/version-v0.8.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/SciLocalTranslate/releases)
 [![CI](https://img.shields.io/badge/ci-passing-0284c7?style=flat-square)](https://github.com/Ye-YiXuan/SciLocalTranslate/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--11-38bdf8?style=flat-square)](#)
@@ -23,11 +23,12 @@ English | [简体中文](README.zh-CN.md)
 
 Most open-source academic translators sit at two ends of the spectrum: **batch whole-PDF re-typesetters** (`pdf2zh` / `BabelDOC`, well suited for generating a translated PDF file, though heavier for quick paragraph-by-paragraph reading) and **plain selection popups** (`zotero-pdf-translate`, quick to trigger, where dense in-text citations like `[1, 2–4]` / `(Author et al., 2023)` disrupt sentence flow in compact local models, formulas lose structure, and diagrams cannot be translated in place).
 
-**SciLocalTranslate `v0.7.0`** bridges that gap with a **100% local, zero-cloud pipeline** covering papers, architecture diagrams, webpages, Zotero, and real-time audio/screen subtitles:
+**SciLocalTranslate `v0.8.0`** bridges that gap with a **100% local, zero-cloud pipeline** covering papers, architecture diagrams, webpages, Zotero, and real-time audio/screen subtitles:
 
-| Capability | Plain Selection Translators | Whole-PDF Batch Tools | **SciLocalTranslate `v0.7.0`** |
+| Capability | Plain Selection Translators | Whole-PDF Batch Tools | **SciLocalTranslate `v0.8.0`** |
 | :--- | :---: | :---: | :---: |
-| **In-Place Image / Diagram Translation (editable & restorable)** | No | PDF only | **Layered offline OpenCV + QPainter (border/gradient/formula/acronym safe)** |
+| **In-Place Image / Diagram Translation (Desktop + Browser Right-Click)** | No / Text beside image | PDF only | **Layered offline OpenCV + QPainter (border/gradient/formula/acronym safe, browser overlay + 1-click desktop edit handoff)** |
+| **Source-Aware Repetition Loop Breaker for Compact Local Models** | Rare | No | **Unified streaming `RepetitionGuard` across all 3 clients + Gateway, plus bilingual per-paragraph `⇄ Switch Model` retry** |
 | **Pre-translation citation filtering (`Hide` / `Dim` / `Keep`)** | Prompt-based only | Preserves verbatim | **Native diacritic-safe filter across all 3 clients + Gateway** |
 | **Offline LaTeX display equations + right-aligned `(7)` + Copy LaTeX** | No | PDF layout only | **Native MathML Core + Pure-Python 2× HiDPI SVG + Copy LaTeX** |
 | **Visual Formula OCR (`∑ VLM`) for scanned / complex equations** | No | External OCR | **Built-in local VLM (`qwen3.5` / `gemma4`) + Extract LaTeX** |
@@ -40,10 +41,10 @@ Most open-source academic translators sit at two ends of the spectrum: **batch w
 
 | Client | Highlights | Works Standalone? |
 | :--- | :--- | :---: |
-| **Windows Desktop App** (`PySide6`) | **Layered in-place diagram/UI image translation** (border/gradient/90° Y-axis/formula/acronym safe, single-box edit & restore), borderless snip popups, **2× HiDPI pure-Python SVG LaTeX math**, **`∑ VLM` visual formula OCR & Extract LaTeX**, pre-translation citation filter, two-column paper OCR, `Space` peek, horizontal split, **WASAPI live audio subtitles**, **OCR subtitles**, private local history, live Typography Studio | Yes |
-| **Chrome / Edge Extension** (`MV3`) | Scroll-ahead (`2.2×`) citation-filtered immersive bilingual pages, floating selection popups with **native Chromium MathML equations**, pushpin lock, Copy LaTeX, in-page snip capture, built-in DNR CORS bypass, custom typography & 5 themes | Yes *(uses local Ollama)* |
-| **Zotero 7–11 Plugin** (`.xpi`) | Borderless floating popups inside PDF/EPUB Reader, **pre-translation citation filter (`Hide`/`Dim`/`Keep`)**, **native MathML display equations + Copy LaTeX**, **Pushpin lock (Blue/Grey)**, **cross-page stitching (`+ Stitch`)**, **Save-to-Annotation (`Save`)**, **desktop pop-out (`↗ Pop`)**, library abstract translation | Yes *(uses local Ollama)* |
-| **Local OpenAI & Image Gateway** (`:17432`) | Exposes `/v1/models`, `/v1/chat/completions` (SSE + JSON, with **pre-translation citation filter** & `{v0}` placeholder protection), `/ocr`, and `/image_translate` for **Translate for Zotero**, **pdf2zh**, or custom scripts | Runs with Desktop App |
+| **Windows Desktop App** (`PySide6`) | **Layered in-place diagram/UI image translation** (border/gradient/90° Y-axis/formula/acronym safe, single-box edit & restore), **source-aware repetition loop breaker**, borderless snip popups, **2× HiDPI pure-Python SVG LaTeX math**, **`∑ VLM` visual formula OCR & Extract LaTeX**, pre-translation citation filter, two-column paper OCR, `Space` peek, horizontal split, **WASAPI live audio subtitles**, **OCR subtitles**, hotkey conflict diagnostics, opt-in GitHub update check, private local history, live Typography Studio | Yes |
+| **Chrome / Edge Extension** (`MV3`) | **Hover-image `🖼` pill & right-click in-place diagram translation (zero extra permissions, `Space` peek / page overlay / compact in-card model switcher / 1-click desktop edit)**, dual-mode `Alt+S` (`Tab` switches Text ↔ In-Place Image), scroll-ahead (`2.2×`) citation-filtered bilingual pages with **per-paragraph `⇄ Switch Model` retry & persistent LRU cache**, **offline input-box translation (context menu or user-bound shortcut, race-safe + undo)**, floating selection popups with native MathML + compact cascading model submenu + draft/fullscreen guards, built-in DNR CORS bypass, 5 themes | Yes *(uses local Ollama)* |
+| **Zotero 7–11 Plugin** (`.xpi`) | Borderless floating popups inside PDF/EPUB Reader, **pre-translation citation filter (`Hide`/`Dim`/`Keep`)**, **streaming repetition loop breaker**, **native MathML display equations + Copy LaTeX**, **Pushpin lock (Blue/Grey)**, **cross-page stitching (`+ Stitch`)**, **Save-to-Annotation (`Save`)**, **desktop pop-out (`↗ Pop`)**, library abstract translation | Yes *(uses local Ollama)* |
+| **Local OpenAI & Image Gateway** (`:17432`) | Exposes `/v1/models`, `/v1/chat/completions` (SSE + JSON, with **pre-translation citation filter**, **repetition guard** & `{v0}` placeholder protection), `/ocr`, `/image_translate`, and `/image_open` (desktop editable handoff) for **Translate for Zotero**, **pdf2zh**, or custom scripts | Runs with Desktop App |
 
 ---
 

@@ -7,8 +7,6 @@ const themeSelect = document.getElementById('themeSelect');
 const ollamaUrlInput = document.getElementById('ollamaUrlInput');
 const chkInstant = document.getElementById('chkInstant');
 const chkCpu = document.getElementById('chkCpu');
-const chkDisableSite = document.getElementById('chkDisableSite');
-const disableSiteLabel = document.getElementById('disableSiteLabel');
 const benchBox = document.getElementById('benchBox');
 
 const btnSnip = document.getElementById('btnSnip');
@@ -16,6 +14,7 @@ const btnBilingual = document.getElementById('btnBilingual');
 const btnBench = document.getElementById('btnBench');
 const btnClear = document.getElementById('btnClear');
 const btnFreeVram = document.getElementById('btnFreeVram');
+const btnClearCache = document.getElementById('btnClearCache');
 const fontFamilyInput = document.getElementById('fontFamilyInput');
 const latinFontInput = document.getElementById('latinFontInput');
 const rngFontSize = document.getElementById('rngFontSize');
@@ -40,10 +39,10 @@ const L = isZh
       bench: '⚡ 翻译测速',
       clear: '清除页内译文',
       free: '释放 Ollama 显存',
-      connected: (n, bridge) => `Ollama 已连接 (${n} 模型)${bridge ? ' · RapidOCR 桥已连' : ' · VLM 截屏可用'}`,
+      clearCache: '清空译文缓存',
+      cacheCleared: '✓ 已清空本地译文缓存',
+      connected: (n, bridge) => `Ollama 已连接 (${n} 模型)${bridge ? ' · 图内/OCR 桥已连' : ' · VLM 截屏可用'}`,
       offline: (err) => `未连上 Ollama (${err || '请检查地址'})`,
-      disableHost: (h) => `在 ${h} 禁用划词`,
-      noHost: '当前页无需禁用划词',
     }
   : {
       snip: 'Snip Webpage',
@@ -51,14 +50,11 @@ const L = isZh
       bench: '⚡ Benchmark',
       clear: 'Clear Page',
       free: 'Unload Ollama VRAM',
-      connected: (n, bridge) => `Ollama ready (${n} models)${bridge ? ' · OCR Bridge' : ' · VLM Ready'}`,
+      clearCache: 'Clear Cache',
+      cacheCleared: '✓ Local translation cache cleared',
+      connected: (n, bridge) => `Ollama ready (${n} models)${bridge ? ' · In-Img/OCR Bridge' : ' · VLM Ready'}`,
       offline: (err) => `Ollama offline (${err || 'check URL'})`,
-      disableHost: (h) => `Disable selection on ${h}`,
-      noHost: 'Selection disabled on system page',
     };
-
-let currentHost = '';
-let disabledHosts = [];
 
 function applyLocale() {
   btnSnip.innerHTML = `${L.snip} <span>Alt+S</span>`;
@@ -66,6 +62,7 @@ function applyLocale() {
   btnBench.textContent = L.bench;
   btnClear.textContent = L.clear;
   btnFreeVram.textContent = L.free;
+  if (btnClearCache) btnClearCache.textContent = L.clearCache;
 }
 
 function syncTypoLabels() {
@@ -153,16 +150,6 @@ async function init() {
   chkPangu.checked = settings.panguSpacing !== false;
   chkMarkdown.checked = settings.renderMarkdown !== false;
   syncTypoLabels();
-
-  disabledHosts = Array.isArray(settings.disabledHosts) ? [...settings.disabledHosts] : [];
-  if (tab?.url && /^https?:\/\//.test(tab.url)) {
-    currentHost = new URL(tab.url).hostname;
-    disableSiteLabel.textContent = L.disableHost(currentHost);
-    chkDisableSite.checked = disabledHosts.includes(currentHost);
-  } else {
-    chkDisableSite.disabled = true;
-    disableSiteLabel.textContent = L.noHost;
-  }
 }
 
 modelSelect.addEventListener('change', async () => {
@@ -198,15 +185,6 @@ chkInstant.addEventListener('change', async () => {
 
 chkCpu.addEventListener('change', async () => {
   await savePatch({ cpuOnly: chkCpu.checked });
-});
-
-chkDisableSite.addEventListener('change', async () => {
-  if (!currentHost) return;
-  const set = new Set(disabledHosts);
-  if (chkDisableSite.checked) set.add(currentHost);
-  else set.delete(currentHost);
-  disabledHosts = Array.from(set);
-  await savePatch({ disabledHosts });
 });
 
 btnSnip.addEventListener('click', async () => {
@@ -258,6 +236,19 @@ btnFreeVram.addEventListener('click', async () => {
     btnFreeVram.disabled = false;
   }
 });
+
+if (btnClearCache) {
+  btnClearCache.addEventListener('click', async () => {
+    btnClearCache.disabled = true;
+    try {
+      await chrome.runtime.sendMessage({ type: 'CACHE_CLEAR' });
+      statusLine.textContent = L.cacheCleared;
+      statusLine.className = 'sub ok';
+    } finally {
+      btnClearCache.disabled = false;
+    }
+  });
+}
 
 fontFamilyInput.addEventListener('change', async () => {
   await savePatch({ fontFamily: fontFamilyInput.value.trim() || 'auto' });

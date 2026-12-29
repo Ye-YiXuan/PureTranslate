@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "SciLocalTranslate",
   "short_name": "SciLocalTranslate",
-  "version": "0.7.0",
-  "description": "100% 本地离线的科研与网页翻译扩展：支持引文过滤、离线 MathML 公式渲染、随滚双语对照与划词浮窗，直连本机 Ollama。",
+  "version": "0.8.0",
+  "description": "100% 本地离线的科研与网页翻译扩展：支持右键图内就地翻译、引文过滤、离线 MathML 公式、随滚双语、复读熔断、输入框翻译与划词浮窗。",
   "icons": {
     "16": "icons/icon-16.png",
     "48": "icons/icon-48.png",
@@ -59,13 +59,16 @@
       "suggested_key": {
         "default": "Alt+S"
       },
-      "description": "网页内框选截屏翻译"
+      "description": "网页内框选截屏/图内翻译"
     },
     "bilingual-page": {
       "suggested_key": {
         "default": "Alt+B"
       },
       "description": "双语对照翻译当前网页可见段落"
+    },
+    "translate-input": {
+      "description": "离线翻译当前焦点输入框（默认未绑定，可自行设置）"
     }
   }
 }

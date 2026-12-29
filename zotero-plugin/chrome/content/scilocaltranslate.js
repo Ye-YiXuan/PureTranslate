@@ -1304,12 +1304,131 @@
     }
   }
 
+  // Source-aware streaming repetition loop breaker (mirrors Desktop app/stream_guard.py)
+  function createRepetitionGuard(sourceText) {
+    const src = String(sourceText || "");
+    const normLine = (s) => s.replace(/\s+/g, " ").trim().toLowerCase();
+    let srcMaxConsecLines = 0;
+    const srcLineCounts = new Map();
+    let prevL = "";
+    let curL = 0;
+    for (const raw of src.split(/\r?\n/)) {
+      const nl = normLine(raw);
+      if (!nl) continue;
+      srcLineCounts.set(nl, (srcLineCounts.get(nl) || 0) + 1);
+      if (nl === prevL) curL += 1;
+      else { prevL = nl; curL = 1; }
+      if (curL > srcMaxConsecLines) srcMaxConsecLines = curL;
+    }
+    const lowSrc = src.toLowerCase();
+    const countSrcUnit = (unit) => {
+      const core = unit.trim().toLowerCase();
+      if (core.length < 4 || !lowSrc.includes(core)) return 0;
+      let best = 0;
+      let idx = 0;
+      while ((idx = lowSrc.indexOf(core, idx)) !== -1) {
+        let c = 1;
+        let pos = idx + core.length;
+        while (pos < lowSrc.length) {
+          while (pos < lowSrc.length && /\s/.test(lowSrc[pos])) pos++;
+          if (lowSrc.startsWith(core, pos)) { c++; pos += core.length; }
+          else break;
+        }
+        if (c > best) best = c;
+        idx += core.length;
+      }
+      return best;
+    };
+
+    let buf = "";
+    let triggered = false;
+    let reason = "";
+    let cleanText = "";
+    const trip = (r, clean) => {
+      triggered = true;
+      reason = r;
+      cleanText = clean.replace(/\s+$/, "");
+      return { triggered: true, reason, cleanText };
+    };
+
+    return {
+      feed(chunk) {
+        if (triggered) return { triggered: true, reason, cleanText };
+        if (!chunk) return { triggered: false, reason: "", cleanText: buf };
+        buf += chunk;
+        if (buf.length < 24) return { triggered: false, reason: "", cleanText: buf };
+
+        // 1. Short-token flood (1..4 chars x18+)
+        const tailShort = buf.slice(-256);
+        const sn = tailShort.length;
+        for (let u = 1; u <= 4; u++) {
+          if (sn < u * 18) continue;
+          const unit = tailShort.slice(sn - u);
+          if (!unit.trim()) continue;
+          let cnt = 1;
+          let pos = sn - u;
+          while (pos - u >= 0 && tailShort.slice(pos - u, pos) === unit) { cnt++; pos -= u; }
+          if (cnt >= 18) {
+            return trip(`short-flood(x${cnt})`, buf.slice(0, buf.length - (cnt - 1) * u));
+          }
+        }
+
+        // 2. Consecutive duplicate lines
+        if (buf.includes("\n")) {
+          const lines = buf.split(/\r?\n/);
+          const nonEmpty = [];
+          for (let i = 0; i < lines.length; i++) {
+            const nl = normLine(lines[i]);
+            if (nl) nonEmpty.push([i, nl]);
+          }
+          if (nonEmpty.length >= 4) {
+            const lastNorm = nonEmpty[nonEmpty.length - 1][1];
+            if (lastNorm.length >= 4) {
+              let cnt = 1;
+              let firstIdx = nonEmpty[nonEmpty.length - 1][0];
+              for (let k = nonEmpty.length - 2; k >= 0; k--) {
+                if (nonEmpty[k][1] === lastNorm) { cnt++; firstIdx = nonEmpty[k][0]; }
+                else break;
+              }
+              const allowed = Math.max(srcMaxConsecLines, srcLineCounts.get(lastNorm) || 0);
+              if (cnt >= Math.max(4, allowed + 2)) {
+                return trip(`dup-lines(x${cnt})`, lines.slice(0, firstIdx + 1).join("\n"));
+              }
+            }
+          }
+        }
+
+        // 3. Periodic phrase cycle (6..96 chars x4+)
+        const tail = buf.slice(-480);
+        const tn = tail.length;
+        const maxL = Math.min(96, Math.floor(tn / 4));
+        for (let L = 6; L <= maxL; L++) {
+          const unit = tail.slice(tn - L);
+          if (unit.replace(/[\s,.;:!?，。；：！？\-–—_]+/g, "").length < 3) continue;
+          let cnt = 1;
+          let pos = tn - L;
+          while (pos - L >= 0 && tail.slice(pos - L, pos) === unit) { cnt++; pos -= L; }
+          if (cnt >= 4) {
+            const srcReps = countSrcUnit(unit);
+            if (cnt >= Math.max(4, srcReps + 2)) {
+              return trip(`phrase-cycle(len=${L}x${cnt})`, buf.slice(0, buf.length - (cnt - 1) * L));
+            }
+          }
+        }
+        return { triggered: false, reason: "", cleanText: buf };
+      },
+    };
+  }
+
   async function streamLocalTranslate({ text, model, style, targetLang, cpuOnly, ollamaUrl, keepAlive, signal, onChunk }) {
     const base = String(ollamaUrl || DEFAULTS.ollamaUrl).replace(/\/+$/, "");
     const t0 = Date.now();
     let ttft = 0;
     let tokens = 0;
     const useGateway = isOpenAIGatewayUrl(base);
+    const guard = createRepetitionGuard(text);
+    let abortedRepetition = false;
+    let repCleanText = "";
 
     let endpoint = "";
     let payload = null;
@@ -1362,6 +1481,14 @@
           if (content) {
             if (!ttft) ttft = Date.now() - t0;
             tokens += 1;
+            const gres = guard.feed(content);
+            if (gres.triggered) {
+              abortedRepetition = true;
+              repCleanText = gres.cleanText;
+              aborted = true;
+              if (activeXhr) { try { activeXhr.abort(); } catch (_) {} }
+              return;
+            }
             onChunk(content);
           }
         } catch (_) {}
@@ -1372,6 +1499,14 @@
           if (content) {
             if (!ttft) ttft = Date.now() - t0;
             tokens += 1;
+            const gres = guard.feed(content);
+            if (gres.triggered) {
+              abortedRepetition = true;
+              repCleanText = gres.cleanText;
+              aborted = true;
+              if (activeXhr) { try { activeXhr.abort(); } catch (_) {} }
+              return;
+            }
             onChunk(content);
           }
           if (obj.done && typeof obj.eval_count === "number" && obj.eval_count > 0) {
@@ -1432,8 +1567,11 @@
         },
       });
       if (!aborted) drainResponse(xhr.responseText || "", true);
-      return { ttft, total: Date.now() - t0, tokens };
+      return { ttft, total: Date.now() - t0, tokens, abortedRepetition, cleanText: repCleanText };
     } catch (err) {
+      if (abortedRepetition) {
+        return { ttft, total: Date.now() - t0, tokens, abortedRepetition: true, cleanText: repCleanText };
+      }
       if (aborted) {
         const e = new Error("Aborted");
         e.name = "AbortError";
@@ -3348,7 +3486,8 @@
             this._renderParagraphs(rawAcc, false);
           },
         });
-        const finalOut = cleanModelOutput(rawAcc, !cfg.renderMarkdown && cfg.panguSpacing);
+        const effectiveRaw = metrics.abortedRepetition && metrics.cleanText ? metrics.cleanText : rawAcc;
+        const finalOut = cleanModelOutput(effectiveRaw, !cfg.renderMarkdown && cfg.panguSpacing);
         this.currentText = finalOut;
         this._renderParagraphs(finalOut || t("（未返回译文）", "(Empty response)"), !finalOut);
         const sec = (metrics.total / 1000).toFixed(2);
@@ -3357,6 +3496,7 @@
             ? ` · ${Math.round(metrics.tokens / Math.max(0.05, (metrics.total - metrics.ttft) / 1000))} tok/s`
             : "";
         let status = `${sec}s${tps}`;
+        if (metrics.abortedRepetition) status += t(" · ⚠ 已拦截复读", " · ⚠ Loop stopped");
         if (isDedicatedWithStyle) status += t(" · 专用直译模型忽略风格", " · MT ignores style");
         this.statusEl.textContent = status;
         if (finalOut) {

@@ -12,7 +12,7 @@
       <div class="brand">
         <span class="badge">译</span>
         <div>
-          <div class="title">SciLocalTranslate <small>v0.7.0</small></div>
+          <div class="title">SciLocalTranslate <small>v0.8.0</small></div>
           <div class="sub" id="statusLine">正在检测本机 Ollama…</div>
         </div>
       </div>
@@ -150,19 +150,16 @@
         <input type="checkbox" id="chkCpu" />
         <span>纯 CPU 模式（生图/游戏时不占显存）</span>
       </label>
-      <label class="toggle">
-        <input type="checkbox" id="chkDisableSite" />
-        <span id="disableSiteLabel">在当前网站禁用划词小圆点</span>
-      </label>
     </section>
 
     <section class="bottom-row">
       <button id="btnFreeVram" class="btn subtle">释放 Ollama 显存</button>
+      <button id="btnClearCache" class="btn subtle">清空译文缓存</button>
     </section>
 
     <footer class="tips">
-      <div>页内快捷：<code>Alt+T</code> 浮窗译选中/悬停段 · <code>Alt+D</code> 段落双语</div>
-      <div>卡片手势：拖动移动 · 双击复制 · 中键关闭 · 右键换模型</div>
+      <div>图内翻译：悬停大图点「译图」 · 或 <code>Alt+S</code> 后按 <code>Tab</code> 切图内</div>
+      <div>更多快捷键（含输入框翻译）可在浏览器扩展快捷键页按需自选</div>
     </footer>
   </main>
 

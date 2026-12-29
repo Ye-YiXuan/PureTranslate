@@ -24,15 +24,15 @@ def resolve_ui_language(setting: str = "auto") -> str:
 _STRINGS: Dict[str, Dict[str, str]] = {
     # Tray & main app
     "tray_tooltip": {
-        "zh": "SciLocalTranslate (Alt+Q 截屏/图内 | Alt+A 音频听译 | Alt+R OCR字幕)",
-        "en": "SciLocalTranslate (Alt+Q Snip/In-Img | Alt+A Audio Sub | Alt+R OCR Sub)",
+        "zh": "SciLocalTranslate (Alt+Q 截屏/图内 | Alt+E 剪贴板)",
+        "en": "SciLocalTranslate (Alt+Q Snip/In-Img | Alt+E Clipboard)",
     },
-    "menu_snip_translate": {"zh": "框选截屏翻译 ({hk})", "en": "Snip & Translate ({hk})"},
+    "menu_snip_translate": {"zh": "框选截屏翻译", "en": "Snip & Translate"},
     "menu_snip_image_trans": {"zh": "🖼 截屏图内就地翻译（保留原图版面）", "en": "🖼 Snip In-Place Image Translate"},
-    "menu_audio_sub": {"zh": "系统音频实时听译字幕 ({hk})", "en": "Live Audio Subtitles ({hk})"},
-    "menu_ocr_sub": {"zh": "固定区域 OCR 实时追字幕 ({hk})", "en": "Fixed-Region OCR Subtitles ({hk})"},
-    "menu_snip_ocr": {"zh": "框选纯 OCR ({hk})", "en": "Snip OCR Only ({hk})"},
-    "menu_clip_translate": {"zh": "翻译剪贴板 ({hk})", "en": "Translate Clipboard ({hk})"},
+    "menu_audio_sub": {"zh": "系统音频实时听译字幕", "en": "Live Audio Subtitles"},
+    "menu_ocr_sub": {"zh": "固定区域 OCR 实时追字幕", "en": "Fixed-Region OCR Subtitles"},
+    "menu_snip_ocr": {"zh": "框选纯 OCR", "en": "Snip OCR Only"},
+    "menu_clip_translate": {"zh": "翻译剪贴板", "en": "Translate Clipboard"},
     "menu_unlock_sub": {"zh": "取消字幕条鼠标穿透", "en": "Disable Subtitle Click-Through"},
     "menu_stop_sub": {"zh": "停止实时追字幕", "en": "Stop Live Subtitles"},
     "menu_show_popup": {"zh": "新建/显示翻译窗口", "en": "New / Show Translation Card"},
@@ -41,7 +41,7 @@ _STRINGS: Dict[str, Dict[str, str]] = {
     "menu_benchmark": {"zh": "⚡ 翻译速度测速 (Benchmark)", "en": "⚡ Speed Benchmark"},
     "menu_appearance": {"zh": "🎨 外观与排版自定义…", "en": "🎨 Appearance & Typography…"},
     "ctx_appearance": {"zh": "🎨 外观与排版自定义…", "en": "🎨 Appearance & Typography…"},
-    "menu_history": {"zh": "📜 翻译历史 ({hk})", "en": "📜 Translation History ({hk})"},
+    "menu_history": {"zh": "📜 翻译历史", "en": "📜 Translation History"},
     "ctx_history": {"zh": "📜 翻译历史", "en": "📜 Translation History"},
     "ctx_styles": {"zh": "翻译场景（风格）", "en": "Scenario / Style"},
     "style_dedicated_hint": {
@@ -51,6 +51,31 @@ _STRINGS: Dict[str, Dict[str, str]] = {
     "menu_open_config": {"zh": "打开配置文件 (config.json)", "en": "Open Config (config.json)"},
     "menu_reload_config": {"zh": "热重载配置文件", "en": "Reload Config"},
     "menu_free_vram": {"zh": "释放 Ollama 显存", "en": "Unload Ollama VRAM"},
+    "menu_check_update": {"zh": "检查版本更新 (GitHub)", "en": "Check for Updates (GitHub)"},
+    "menu_hotkey_conflict": {"zh": "⚠ 热键冲突 ({n} 项 · 点击查看)", "en": "⚠ Hotkey Conflicts ({n} · Click to View)"},
+    "hotkey_conflict_dialog_title": {"zh": "全局热键冲突诊断", "en": "Global Hotkey Conflict Diagnostics"},
+    "hotkey_conflict_dialog_body": {
+        "zh": "以下全局热键注册失败（通常被其他软件占用）：\n\n{items}\n\n建议打开 config.json 修改 hotkeys 后点击托盘“热重载配置文件”。",
+        "en": "The following global hotkeys failed to register (likely claimed by another app):\n\n{items}\n\nOpen config.json to change hotkeys, then choose 'Reload Config' from the tray.",
+    },
+    "update_checking": {"zh": "正在检查 GitHub 最新版本…", "en": "Checking GitHub for updates…"},
+    "update_latest_title": {"zh": "已是最新版本", "en": "Up to Date"},
+    "update_latest_body": {
+        "zh": "当前版本 v{cur} 已是最新正式版。",
+        "en": "SciLocalTranslate v{cur} is the latest release.",
+    },
+    "update_avail_title": {"zh": "发现新版本 v{latest}", "en": "Update Available: v{latest}"},
+    "update_avail_body": {
+        "zh": "当前版本：v{cur}\n最新版本：v{latest}\n\n更新要点：\n{notes}\n\n是否立即打开 GitHub Releases 页面下载？",
+        "en": "Current: v{cur}\nLatest: v{latest}\n\nRelease Notes:\n{notes}\n\nOpen GitHub Releases page to download?",
+    },
+    "update_err_title": {"zh": "检查更新失败", "en": "Update Check Failed"},
+    "update_err_body": {
+        "zh": "无法访问 GitHub Releases（本软件默认离线运行，可稍后重试）：\n{err}",
+        "en": "Could not reach GitHub Releases (offline by default; retry later):\n{err}",
+    },
+    "rep_guard_tag": {"zh": "⚠ 已拦截模型复读（右键可换模型重译）", "en": "⚠ Repetition loop stopped (Right-click to switch model)"},
+    "rep_guard_toast": {"zh": "已自动拦截模型复读死循环，保留有效译文", "en": "Stopped model repetition loop; kept valid output"},
     "menu_ui_lang": {"zh": "界面语言 / UI Language", "en": "UI Language / 界面语言"},
     "menu_quit": {"zh": "退出", "en": "Quit"},
     "lang_auto": {"zh": "自动跟随系统", "en": "Auto (System Locale)"},
@@ -60,8 +85,8 @@ _STRINGS: Dict[str, Dict[str, str]] = {
     # Notifications & snip hints
     "ready_title": {"zh": "SciLocalTranslate 已就绪", "en": "SciLocalTranslate Ready"},
     "ready_body": {
-        "zh": "{q} 截屏 | {a} 音频听译 | {r} OCR字幕",
-        "en": "{q} Snip | {a} Audio Sub | {r} OCR Sub",
+        "zh": "{summary}（更多快捷键可在 config.json 自选配置）",
+        "en": "{summary} (bind more shortcuts in config.json)",
     },
     "hotkey_warn_title": {"zh": "热键注册提示", "en": "Hotkey Registration Warning"},
     "hint_snip_translate": {

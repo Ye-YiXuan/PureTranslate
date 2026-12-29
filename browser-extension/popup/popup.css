@@ -107,6 +107,12 @@ body {
   background: #0f172a;
 }
 
+.bottom-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
 .btn.subtle {
   width: 100%;
   padding: 6px 9px;

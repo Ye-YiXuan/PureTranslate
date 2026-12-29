@@ -41,13 +41,15 @@
   "asr_models_dir": "",
   "keep_alive": "10m",
   "auto_copy_translation": false,
+  "enable_repetition_guard": true,
+  "check_updates_on_startup": false,
   "hotkeys": {
     "snip_translate": "Alt+Q",
-    "snip_ocr": "Alt+W",
     "clipboard_translate": "Alt+E",
-    "realtime_subtitle": "Alt+R",
-    "audio_subtitle": "Alt+A",
-    "history": "Alt+H",
+    "snip_ocr": "",
+    "realtime_subtitle": "",
+    "audio_subtitle": "",
+    "history": "",
     "snip_image_translate": ""
   }
 }

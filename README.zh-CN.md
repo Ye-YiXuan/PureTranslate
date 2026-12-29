@@ -8,7 +8,7 @@
 Windows 桌面端 · 图内就地翻译 · Chrome/Edge 扩展 · Zotero 7–11 插件 · 本地 OpenAI 网关
 *译前可选隐藏或淡化文内引用 · 离线渲染 LaTeX 公式并支持复制源码 · 分层可编辑图内翻译 · 零云端 API 与订阅限制*
 
-[![Version](https://img.shields.io/badge/version-v0.7.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/SciLocalTranslate/releases)
+[![Version](https://img.shields.io/badge/version-v0.8.0-0f172a?style=flat-square)](https://github.com/Ye-YiXuan/SciLocalTranslate/releases)
 [![CI](https://img.shields.io/badge/ci-passing-0284c7?style=flat-square)](https://github.com/Ye-YiXuan/SciLocalTranslate/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Chrome%2FEdge%20%7C%20Zotero%207--11-38bdf8?style=flat-square)](#)
@@ -23,11 +23,12 @@ Windows 桌面端 · 图内就地翻译 · Chrome/Edge 扩展 · Zotero 7–11 �
 
 现有开源学术翻译工具主要分为两类：**整篇 PDF 重排工具**（如 `pdf2zh` / `BabelDOC`，适合批量输出译后文档，但在逐段精读时流程偏重）；**常规划词工具**（如 `zotero-pdf-translate`，触发快捷，但数学公式难以保持结构，密集的 `[1, 2–4]` / `(Author et al., 2023)` 引文容易打断本地小模型的断句与译文连贯性，且无法保留原图版面直接翻译架构图/流程图）。
 
-**SciLocalTranslate `v0.7.0`** 专注于两者之间的高频科研与全桌面翻译场景，**从 OCR、语音识别、大模型推理到公式渲染与图内擦除重绘全链路 100% 本地离线运行**：
+**SciLocalTranslate `v0.8.0`** 专注于两者之间的高频科研与全桌面翻译场景，**从 OCR、语音识别、大模型推理到公式渲染与图内擦除重绘全链路 100% 本地离线运行**：
 
-| 核心能力 | 常规划词翻译插件 | 整篇 PDF 批量重排 | **SciLocalTranslate `v0.7.0`** |
+| 核心能力 | 常规划词翻译插件 | 整篇 PDF 批量重排 | **SciLocalTranslate `v0.8.0`** |
 | :--- | :---: | :---: | :---: |
-| **图内就地翻译（保留架构图/表格/UI 版面，单框可编辑可还原）** | 无 | 仅限 PDF | **分层离线 OpenCV + QPainter（保边框/渐变/90° 竖轴/公式/缩写）** |
+| **图内就地翻译（桌面端 + 浏览器右键原图/框选协同）** | 无 / 仅旁显文本 | 仅限 PDF | **分层离线 OpenCV + QPainter（保边框/渐变/90° 竖轴/公式/缩写，支持网页直出并一键发往桌面双击改字）** |
+| **本地小模型复读死循环熔断（原文重复防误杀）** | 极少支持 | 无 | **四端 + 网关统一流式 `RepetitionGuard` + 双语单段 `⇄ 换模型` 补译** |
 | **译前文内引用过滤（`隐藏`/`淡化`/`保留`）** | 需依赖 Prompt 约束 | 原样保留 | **原生引文识别规则（兼容东欧拆分重音符 `Polaˇcek`），三端 + 网关全覆盖** |
 | **离线 LaTeX 块级公式 + 右对齐 `(7)` + 复制公式** | 无 | 仅限 PDF 版面 | **原生 MathML Core + 纯 Python 2× HiDPI SVG + 一键复制 LaTeX** |
 | **复杂/扫描版公式视觉识别（`∑ VLM`）** | 无 | 需外接 OCR | **内置本地 VLM 视觉公式翻译 + 纯 LaTeX 提取** |
@@ -40,10 +41,10 @@ Windows 桌面端 · 图内就地翻译 · Chrome/Edge 扩展 · Zotero 7–11 �
 
 | 端侧组件 | 核心亮点 | 可独立使用？ |
 | :--- | :--- | :---: |
-| **Windows 桌面端**（`PySide6`） | **分层可编辑图内就地翻译**（保边框/渐变/90° 竖排坐标轴/公式免擦/缩写保留，双击改字、右键还原单框）、无边框截屏浮窗、**纯 Python 2× HiDPI SVG 离线公式渲染**、**`∑ VLM` 视觉公式识别与提取 LaTeX**、译前引文过滤、双栏论文 OCR、`Space` 原位闪看、左右分栏、**WASAPI 音频听译**、**OCR 追字幕**、私密历史、实时排版工坊 | ✅ 是 |
-| **Chrome / Edge 扩展**（`MV3`） | 向下预译 `2.2` 屏**支持引文过滤的沉浸式双语**、划词浮窗（**原生 Chromium MathML 公式** + 图钉锁定 + 复制 LaTeX）、网页框选截屏、内置 DNR 零跨域直连 Ollama、5 套护眼主题与排版自定义 | ✅ 是 *（直连本机 Ollama）* |
-| **Zotero 7–11 插件**（`.xpi`） | PDF/EPUB 阅读器内无边框浮窗、**译前引文过滤（隐藏/淡化/保留）**、**原生 MathML 独立公式块 + 复制 LaTeX**、**蓝/灰图钉防误拖**、**跨页续接（`+ 续接`）**、**一键存批注（`存批注`）**、**弹出窗外（`↗ 窗外`）**、右键译标题摘要 | ✅ 是 *（直连本机 Ollama）* |
-| **本地 OpenAI 与图内网关**（`:17432`） | 开放 `/v1/models`、`/v1/chat/completions`（流式+非流式，内置**译前引文过滤**与 `{v0}` 占位符保护）、`/ocr` 与 `/image_translate`，可直接接入 **Translate for Zotero**、**pdf2zh** 等任意 OpenAI 客户端 | 随桌面端自动启动 |
+| **Windows 桌面端**（`PySide6`） | **分层可编辑图内就地翻译**（保边框/渐变/90° 竖排坐标轴/公式免擦/缩写保留，双击改字、右键还原单框）、**本地小模型复读熔断**、无边框截屏浮窗、**纯 Python 2× HiDPI SVG 离线公式渲染**、**`∑ VLM` 视觉公式识别与提取 LaTeX**、译前引文过滤、双栏论文 OCR、`Space` 原位闪看、左右分栏、**WASAPI 音频听译**、**OCR 追字幕**、热键冲突常驻诊断、手动检查更新、私密历史、实时排版工坊 | ✅ 是 |
+| **Chrome / Edge 扩展**（`MV3`） | **网页大图悬停「🖼 译图」胶囊 & 右键图内就地翻译（零新增权限，支持 `Space` 闪看/覆叠原图/浮层内紧凑切模型/一键发往桌面分层编辑）**、`Alt+S` 框选按 `Tab` 切图内模式、向下预译 `2.2` 屏**支持引文过滤 + 单段 `⇄ 换模型` 补译 + 跨刷新 LRU 缓存的沉浸式双语**、**离线输入框翻译（右键或自选快捷键，竞态保护+撤销）**、划词浮窗（原生 MathML + 二级折叠切模型菜单 + 草稿区/全屏防打扰）、内置 DNR 零跨域直连 Ollama、5 套护眼主题 | ✅ 是 *（直连本机 Ollama）* |
+| **Zotero 7–11 插件**（`.xpi`） | PDF/EPUB 阅读器内无边框浮窗、**译前引文过滤（隐藏/淡化/保留）**、**本地小模型复读熔断**、**原生 MathML 独立公式块 + 复制 LaTeX**、**蓝/灰图钉防误拖**、**跨页续接（`+ 续接`）**、**一键存批注（`存批注`）**、**弹出窗外（`↗ 窗外`）**、右键译标题摘要 | ✅ 是 *（直连本机 Ollama）* |
+| **本地 OpenAI 与图内网关**（`:17432`） | 开放 `/v1/models`、`/v1/chat/completions`（流式+非流式，内置**译前引文过滤**、**复读熔断**与 `{v0}` 占位符保护）、`/ocr`、`/image_translate` 与 `/image_open`（桌面分层编辑协同），可直接接入 **Translate for Zotero**、**pdf2zh** 等任意 OpenAI 客户端 | 随桌面端自动启动 |
 
 ---
 

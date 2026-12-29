@@ -12,6 +12,7 @@ import httpx
 from PIL import Image
 
 from .config import infer_model_style, resolve_style_prompt
+from .stream_guard import RepetitionGuard
 
 
 _HAN_RE = re.compile(r"[\u4e00-\u9fff]")
@@ -187,6 +188,9 @@ class StreamMetrics:
     ttft_ms: float = 0.0
     total_ms: float = 0.0
     tokens: int = 0
+    aborted_repetition: bool = False
+    abort_reason: str = ""
+    clean_text: str = ""
 
     @property
     def tokens_per_sec(self) -> float:
@@ -290,6 +294,7 @@ class OllamaTranslator:
         glossary: Optional[Dict[str, str]] = None,
         translation_style: str = "default",
         custom_styles: Optional[Dict[str, str]] = None,
+        enable_repetition_guard: bool = True,
     ) -> Generator[Tuple[str, Optional[StreamMetrics]], None, None]:
         sys_prompt, user_prompt = build_prompt(
             text,
@@ -304,6 +309,7 @@ class OllamaTranslator:
         if sys_prompt:
             messages.append({"role": "system", "content": sys_prompt})
         messages.append({"role": "user", "content": user_prompt})
+        guard = RepetitionGuard(text) if enable_repetition_guard else None
 
         if self.backend == "openai":
             payload = {
@@ -312,7 +318,7 @@ class OllamaTranslator:
                 "stream": True,
                 "temperature": 0.2,
             }
-            yield from self._stream_openai_chat(payload, should_cancel=should_cancel)
+            yield from self._stream_openai_chat(payload, should_cancel=should_cancel, guard=guard)
             return
 
         style = infer_model_style(model_id)
@@ -341,7 +347,7 @@ class OllamaTranslator:
         if style == "llm":
             payload["think"] = False
 
-        yield from self._stream_ollama_chat(payload, should_cancel=should_cancel)
+        yield from self._stream_ollama_chat(payload, should_cancel=should_cancel, guard=guard)
 
     def translate_image_stream(
         self,
@@ -352,9 +358,11 @@ class OllamaTranslator:
         keep_alive: str = "10m",
         should_cancel: Optional[Callable[[], bool]] = None,
         extract_latex_only: bool = False,
+        enable_repetition_guard: bool = True,
     ) -> Generator[Tuple[str, Optional[StreamMetrics]], None, None]:
         b64 = pil_to_base64_png(image)
         prompt = build_vlm_prompt(target_lang, extract_latex_only=extract_latex_only)
+        guard = RepetitionGuard("") if enable_repetition_guard else None
 
         if self.backend == "openai":
             payload = {
@@ -371,7 +379,7 @@ class OllamaTranslator:
                 "stream": True,
                 "temperature": 0.1,
             }
-            yield from self._stream_openai_chat(payload, should_cancel=should_cancel)
+            yield from self._stream_openai_chat(payload, should_cancel=should_cancel, guard=guard)
             return
 
         options = {
@@ -395,12 +403,13 @@ class OllamaTranslator:
             "keep_alive": keep_alive,
             "options": options,
         }
-        yield from self._stream_ollama_chat(payload, should_cancel=should_cancel)
+        yield from self._stream_ollama_chat(payload, should_cancel=should_cancel, guard=guard)
 
     def _stream_ollama_chat(
         self,
         payload: dict,
         should_cancel: Optional[Callable[[], bool]] = None,
+        guard: Optional[RepetitionGuard] = None,
     ) -> Generator[Tuple[str, Optional[StreamMetrics]], None, None]:
         t0 = time.perf_counter()
         metrics = StreamMetrics()
@@ -424,6 +433,13 @@ class OllamaTranslator:
                             metrics.ttft_ms = (time.perf_counter() - t0) * 1000.0
                             first_token = False
                         metrics.tokens += 1
+                        if guard is not None:
+                            gres = guard.feed(content)
+                            if gres.triggered:
+                                metrics.aborted_repetition = True
+                                metrics.abort_reason = gres.reason
+                                metrics.clean_text = gres.clean_text
+                                break
                         yield content, None
                     if chunk.get("done"):
                         metrics.total_ms = (time.perf_counter() - t0) * 1000.0
@@ -440,6 +456,7 @@ class OllamaTranslator:
         self,
         payload: dict,
         should_cancel: Optional[Callable[[], bool]] = None,
+        guard: Optional[RepetitionGuard] = None,
     ) -> Generator[Tuple[str, Optional[StreamMetrics]], None, None]:
         t0 = time.perf_counter()
         metrics = StreamMetrics()
@@ -474,6 +491,13 @@ class OllamaTranslator:
                             metrics.ttft_ms = (time.perf_counter() - t0) * 1000.0
                             first_token = False
                         metrics.tokens += 1
+                        if guard is not None:
+                            gres = guard.feed(content)
+                            if gres.triggered:
+                                metrics.aborted_repetition = True
+                                metrics.abort_reason = gres.reason
+                                metrics.clean_text = gres.clean_text
+                                break
                         yield content, None
 
         metrics.total_ms = (time.perf_counter() - t0) * 1000.0

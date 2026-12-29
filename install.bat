@@ -4,7 +4,7 @@ setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 echo ================================================
-echo   SciLocalTranslate v0.7.0 - Local Setup
+echo   SciLocalTranslate v0.8.0 - Local Setup
 echo ================================================
 echo.
 

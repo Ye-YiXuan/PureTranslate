@@ -50,10 +50,16 @@
   let installedModels = ['hy-mt1.5:1.8b', 'translategemma:4b', 'qwen3.5:4b'];
   let lastPointer = { x: 180, y: 180 };
   let lastHoverElement = null;
+  let lastContextImageEl = null;
   let activeTriggerBtn = null;
   let openCards = new Set();
   let activeContextMenu = null;
+  let activeSubmenu = null;
   let activeMenuBackdrop = null;
+  let activeInputPill = null;
+  let activeHoverImgPill = null;
+  let hoveredImageEl = null;
+  let hoverImgHideTimer = null;
 
   // --- Editorial Text Helpers (W3C CLREQ mixed CJK/Latin) ---
   function panguSpacing(text) {
@@ -767,6 +773,7 @@
         pointer-events: auto;
         z-index: 10;
         min-width: 184px;
+        max-width: 260px;
         padding: 4px;
         border-radius: 9px;
         background: ${dark ? '#242529' : '#ffffff'};
@@ -775,6 +782,77 @@
         color: ${dark ? '#e8eaed' : '#1e293b'};
         font-size: 12.5px;
         user-select: none;
+      }
+      .pr-submenu {
+        position: fixed;
+        pointer-events: auto;
+        z-index: 11;
+        min-width: 168px;
+        max-width: 248px;
+        max-height: 224px;
+        overflow-y: auto;
+        padding: 4px;
+        border-radius: 9px;
+        background: ${dark ? '#242529' : '#ffffff'};
+        border: 1px solid ${dark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.11)'};
+        box-shadow: 0 12px 32px rgba(0,0,0,${dark ? '0.56' : '0.18'});
+        color: ${dark ? '#e8eaed' : '#1e293b'};
+        font-size: 12.5px;
+        user-select: none;
+      }
+      .pr-submenu::-webkit-scrollbar { width: 4px; }
+      .pr-submenu::-webkit-scrollbar-thumb {
+        background: ${dark ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.18)'};
+        border-radius: 2px;
+      }
+      .pr-menu-item > span:first-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+      }
+      .pr-menu-hint {
+        flex-shrink: 0;
+        opacity: 0.62;
+        font-size: 11px;
+        max-width: 112px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        margin-left: 8px;
+      }
+      .pr-img-hover-pill {
+        position: fixed;
+        pointer-events: auto;
+        z-index: 7;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 24px;
+        padding: 0 9px;
+        border-radius: 999px;
+        border: 1px solid rgba(255,255,255,0.24);
+        background: rgba(15, 23, 42, 0.78);
+        backdrop-filter: blur(8px);
+        color: #f8fafc;
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        box-shadow: 0 4px 14px rgba(0,0,0,0.24);
+        opacity: 0.86;
+        transition: opacity 0.14s ease, background 0.14s ease, transform 0.14s ease;
+        font-family: inherit;
+      }
+      .pr-img-hover-pill:hover {
+        opacity: 1;
+        background: rgba(2, 132, 199, 0.94);
+        transform: translateY(-1px);
+      }
+      .pr-img-model-btn {
+        max-width: 124px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
       .pr-menu-head {
         padding: 4px 10px;
@@ -863,20 +941,167 @@
         background: rgba(56, 189, 248, 0.08);
         pointer-events: none;
       }
+      .snip-mode-bar {
+        position: fixed;
+        top: 18px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 6px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #f8fafc;
+        font-size: 12px;
+        pointer-events: auto;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+      }
+      .snip-mode-pill {
+        border: none;
+        background: transparent;
+        color: #cbd5e1;
+        padding: 4px 10px;
+        border-radius: 999px;
+        cursor: pointer;
+        font-size: 12px;
+        font-family: inherit;
+      }
+      .snip-mode-pill.active {
+        background: #0284c7;
+        color: #ffffff;
+        font-weight: 600;
+      }
+      .snip-mode-tip {
+        color: #94a3b8;
+        font-size: 11px;
+        padding: 0 6px;
+        user-select: none;
+      }
+      .pr-img-card {
+        position: fixed;
+        pointer-events: auto;
+        display: flex;
+        flex-direction: column;
+        border-radius: 12px;
+        background: ${pal.bg};
+        border: 1px solid ${pal.border};
+        box-shadow: 0 18px 46px rgba(0, 0, 0, ${dark ? '0.58' : '0.20'});
+        color: ${pal.text};
+        overflow: hidden;
+        max-width: 92vw;
+        max-height: 90vh;
+        z-index: 8;
+      }
+      .pr-img-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 10px;
+        border-bottom: 1px solid ${pal.border};
+        background: ${pal.sideBg};
+        cursor: grab;
+        user-select: none;
+        font-size: 12px;
+      }
+      .pr-img-bar:active { cursor: grabbing; }
+      .pr-img-title {
+        font-weight: 600;
+        color: ${pal.text};
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 240px;
+      }
+      .pr-img-actions {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        flex-wrap: wrap;
+      }
+      .pr-img-btn {
+        border: 1px solid ${pal.border};
+        background: ${dark ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.88)'};
+        color: ${pal.text};
+        font-size: 11.5px;
+        padding: 2px 8px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-family: inherit;
+      }
+      .pr-img-btn:hover {
+        background: ${dark ? 'rgba(56,189,248,0.2)' : 'rgba(2,132,199,0.12)'};
+        border-color: ${dark ? 'rgba(56,189,248,0.45)' : 'rgba(2,132,199,0.35)'};
+      }
+      .pr-img-btn.active {
+        background: #0284c7;
+        color: #ffffff;
+        border-color: #0284c7;
+      }
+      .pr-img-stage {
+        position: relative;
+        overflow: auto;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 10px;
+        background: ${dark ? 'rgba(15,17,20,0.65)' : 'rgba(241,245,249,0.75)'};
+        min-width: 280px;
+        min-height: 160px;
+        max-width: 90vw;
+        max-height: 78vh;
+      }
+      .pr-img-stage img {
+        display: block;
+        max-width: 100%;
+        height: auto;
+        border-radius: 6px;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+        transition: width 0.08s ease;
+      }
+      .pr-img-loading {
+        padding: 36px 28px;
+        font-size: 13px;
+        color: ${pal.muted};
+      }
+      .pr-input-pill {
+        position: fixed;
+        pointer-events: auto;
+        z-index: 12;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        background: ${dark ? 'rgba(30,32,38,0.96)' : 'rgba(15,23,42,0.92)'};
+        color: #f8fafc;
+        font-size: 12px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+      }
+      .pr-input-pill button {
+        border: 1px solid rgba(255, 255, 255, 0.26);
+        background: rgba(255, 255, 255, 0.12);
+        color: #ffffff;
+        border-radius: 999px;
+        padding: 1px 8px;
+        font-size: 11px;
+        cursor: pointer;
+        font-family: inherit;
+      }
+      .pr-input-pill button:hover {
+        background: rgba(56, 189, 248, 0.35);
+      }
     `;
   }
 
-  function ensureBilingualStyle() {
-    let s = document.getElementById('scilocaltranslate-bilingual-style');
-    if (!s) {
-      s = document.createElement('style');
-      s.id = 'scilocaltranslate-bilingual-style';
-      document.head.appendChild(s);
-    }
+  function buildBilingualStyleCss() {
     const fontStack = buildFontStack();
     const lh = Math.max(1.2, Math.min(2.5, Number(settings.lineHeight) || 1.72));
     const ls = Math.max(0, Math.min(4, Number(settings.letterSpacing ?? 0.2)));
-    s.textContent = `
+    return `
       .local-pr-bilingual-line {
         display: block;
         box-sizing: border-box;
@@ -916,8 +1141,27 @@
       .local-pr-bilingual-retry:hover {
         opacity: 1;
       }
+      [data-slt-unclamped="1"] {
+        -webkit-line-clamp: unset !important;
+        line-clamp: unset !important;
+        max-height: none !important;
+      }
     `;
-    document.head.appendChild(s);
+  }
+
+  function ensureBilingualStyle(root = document) {
+    const targetParent = root === document ? document.head || document.documentElement : root;
+    if (!targetParent) return;
+    let s =
+      root === document
+        ? document.getElementById('scilocaltranslate-bilingual-style')
+        : root.querySelector('#scilocaltranslate-bilingual-style');
+    if (!s) {
+      s = document.createElement('style');
+      s.id = 'scilocaltranslate-bilingual-style';
+      targetParent.appendChild(s);
+    }
+    s.textContent = buildBilingualStyleCss();
   }
 
   function setEditorialContent(container, text, muted) {
@@ -967,7 +1211,15 @@
     }
   }
 
+  function closeSubmenu() {
+    if (activeSubmenu) {
+      activeSubmenu.remove();
+      activeSubmenu = null;
+    }
+  }
+
   function closeContextMenu() {
+    closeSubmenu();
     if (activeMenuBackdrop) {
       activeMenuBackdrop.remove();
       activeMenuBackdrop = null;
@@ -978,6 +1230,61 @@
     }
   }
   window.addEventListener('blur', closeContextMenu);
+
+  function shortModelLabel(modelId) {
+    const s = String(modelId || '');
+    const slash = s.lastIndexOf('/');
+    const base = slash >= 0 ? s.slice(slash + 1) : s;
+    return base.length > 18 ? `${base.slice(0, 17)}…` : base;
+  }
+
+  function openCompactSubmenu(anchorEl, items, preferBelow = false) {
+    closeSubmenu();
+    const sub = document.createElement('div');
+    sub.className = 'pr-submenu';
+    for (const it of items) {
+      const row = document.createElement('div');
+      row.className = 'pr-menu-item';
+      if (it.title) row.title = it.title;
+      const lSpan = document.createElement('span');
+      lSpan.textContent = it.label;
+      row.appendChild(lSpan);
+      if (it.hint) {
+        const rSpan = document.createElement('span');
+        rSpan.className = 'pr-menu-hint';
+        rSpan.textContent = it.hint;
+        row.appendChild(rSpan);
+      }
+      row.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        closeContextMenu();
+        await it.onClick();
+      });
+      sub.appendChild(row);
+    }
+    layer.appendChild(sub);
+    const r = anchorEl.getBoundingClientRect();
+    const sr = sub.getBoundingClientRect();
+    let left;
+    let top;
+    if (preferBelow) {
+      left = Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - sr.width - 10));
+      top = r.bottom + 4;
+      if (top + sr.height > window.innerHeight - 10) {
+        top = Math.max(8, r.top - sr.height - 4);
+      }
+    } else {
+      left = r.right + 4;
+      if (left + sr.width > window.innerWidth - 10) {
+        left = Math.max(8, r.left - sr.width - 4);
+      }
+      top = Math.min(Math.max(8, r.top - 4), Math.max(8, window.innerHeight - sr.height - 10));
+    }
+    sub.style.left = `${left}px`;
+    sub.style.top = `${top}px`;
+    activeSubmenu = sub;
+    return sub;
+  }
 
   function clampPosition(x, y, el) {
     const rect = el.getBoundingClientRect();
@@ -1154,15 +1461,20 @@
           setEditorialContent(body, currentTranslation, false);
           requestAnimationFrame(keepInBounds);
         } else if (msg.type === 'DONE') {
-          currentTranslation = cleanTranslation(currentTranslation);
+          const m = msg.metrics || {};
+          const rawFinal = m.abortedRepetition && m.cleanText ? m.cleanText : currentTranslation;
+          currentTranslation = cleanTranslation(rawFinal);
           const doneModel = msg.model || activeModelId;
           modelOutputs.set(doneModel, currentTranslation);
           setEditorialContent(body, currentTranslation, false);
-          const m = msg.metrics || {};
           const parts = [doneModel];
           if (msg.ocrMs) parts.push(`OCR ${msg.ocrMs}ms`);
           if (m.totalMs) parts.push(`${(m.totalMs / 1000).toFixed(2)}s`);
           parts.push(msg.cpuOnly ? '纯CPU' : 'GPU');
+          if (m.abortedRepetition) {
+            parts.push('⚠ 已拦截复读');
+            showToast('已自动拦截模型复读，右键可换模型重译');
+          }
           statusSummary = parts.join(' · ');
           requestAnimationFrame(keepInBounds);
         } else if (msg.type === 'ERROR') {
@@ -1356,16 +1668,35 @@
       el.appendChild(lSpan);
       if (rightHint) {
         const rSpan = document.createElement('span');
-        rSpan.style.opacity = '0.6';
-        rSpan.style.fontSize = '11px';
+        rSpan.className = 'pr-menu-hint';
         rSpan.textContent = rightHint;
         el.appendChild(rSpan);
       }
+      el.addEventListener('mouseenter', closeSubmenu);
       el.addEventListener('click', async (ev) => {
         ev.stopPropagation();
         closeContextMenu();
         await onClick();
       });
+      menu.appendChild(el);
+    };
+
+    const addSubmenuTrigger = (label, rightHint, getItems) => {
+      const el = document.createElement('div');
+      el.className = 'pr-menu-item';
+      const lSpan = document.createElement('span');
+      lSpan.textContent = label;
+      el.appendChild(lSpan);
+      const rSpan = document.createElement('span');
+      rSpan.className = 'pr-menu-hint';
+      rSpan.textContent = `${rightHint} ▸`;
+      el.appendChild(rSpan);
+      const openIt = (ev) => {
+        ev.stopPropagation();
+        openCompactSubmenu(el, getItems(), false);
+      };
+      el.addEventListener('mouseenter', openIt);
+      el.addEventListener('click', openIt);
       menu.appendChild(el);
     };
 
@@ -1376,20 +1707,38 @@
     addItem(api.isSplit ? '收起左右对照' : '并排对照原文', '', api.toggleCompare);
     addSep();
 
-    for (const [ck, cl] of [
-      ['hide', '引用：纯净隐藏（译前剥离）'],
-      ['dim', '引用：淡化角标'],
-      ['keep', '引用：原样保留'],
-    ]) {
-      const active = (settings.citationMode || 'hide') === ck;
-      addItem(`${active ? '● ' : '○ '}${cl}`, '', async () => {
-        const prevHide = (settings.citationMode || 'hide') === 'hide';
-        settings.citationMode = ck;
-        await chrome.runtime.sendMessage({ type: 'SAVE_SETTINGS', patch: { citationMode: ck } });
-        if (prevHide !== (ck === 'hide')) api.retranslate(null, null);
-        else api.rerender();
-      });
-    }
+    const citeLabels = { hide: '纯净隐藏', dim: '淡化角标', keep: '原样保留' };
+    addSubmenuTrigger('文献引用处理', citeLabels[settings.citationMode || 'hide'] || '纯净隐藏', () =>
+      [
+        ['hide', '纯净隐藏（译前剥离）'],
+        ['dim', '淡化角标（保留定位）'],
+        ['keep', '原样保留'],
+      ].map(([ck, cl]) => ({
+        label: `${(settings.citationMode || 'hide') === ck ? '● ' : '○ '}${cl}`,
+        onClick: async () => {
+          const prevHide = (settings.citationMode || 'hide') === 'hide';
+          settings.citationMode = ck;
+          await chrome.runtime.sendMessage({ type: 'SAVE_SETTINGS', patch: { citationMode: ck } });
+          if (prevHide !== (ck === 'hide')) api.retranslate(null, null);
+          else api.rerender();
+        },
+      }))
+    );
+
+    const allModels = Array.from(new Set([settings.model, ...(installedModels || [])])).filter(Boolean);
+    addSubmenuTrigger('切换模型', shortModelLabel(settings.model), () =>
+      allModels.map((m) => ({
+        label: `${m === settings.model ? '● ' : '○ '}${m}`,
+        title: m,
+        hint: m === settings.model ? '当前' : '',
+        onClick: async () => {
+          settings.model = m;
+          await chrome.runtime.sendMessage({ type: 'SAVE_SETTINGS', patch: { model: m } });
+          api.retranslate(m, null);
+        },
+      }))
+    );
+
     addItem(
       settings.renderMarkdown !== false ? '● 渲染 Markdown 与公式' : '○ 渲染 Markdown 与公式',
       '',
@@ -1399,16 +1748,6 @@
         api.rerender();
       }
     );
-    addSep();
-
-    for (const m of installedModels.slice(0, 5)) {
-      const active = m === settings.model;
-      addItem(`${active ? '● ' : '○ '}${m}`, active ? '当前' : '切换重译', async () => {
-        settings.model = m;
-        await chrome.runtime.sendMessage({ type: 'SAVE_SETTINGS', patch: { model: m } });
-        api.retranslate(m, null);
-      });
-    }
 
     addSep();
     addItem(
@@ -1447,18 +1786,131 @@
   }
 
   // =========================================================================
-  // Immersive-Translate-Style Scroll-Ahead Bilingual Engine
-  // - IntersectionObserver with ~2.2 viewports downward lookahead
-  // - MutationObserver for SPA / infinite scroll pages
-  // - Dynamic viewport-distance priority queue + LRU page cache
-  // - Smart skip for code/nav/already-Chinese text + inline retry chip
+  // Universal Shadow-DOM-Aware Bilingual Engine
+  // - Recursive tree walker piercing open Shadow DOMs (Reddit, YouTube, Web Components)
+  // - Covers semantic tags, academic publisher div paragraphs (MDPI html-p, PMC div.p,
+  //   arXiv ltx_p, OpenReview, Scholar), social/docs leaf divs (X, Notion, HN, GitHub)
+  // - Math-safe text extraction (dedups KaTeX/MathJax assistive MML; reads arXiv <math alttext>)
+  // - Automatic sentence-bounded chunking for long academic paragraphs (> 1400 chars)
+  // - Auto-relaxes -webkit-line-clamp with full cleanup on stop()
   // =========================================================================
-  const BLOCK_SELECTOR = 'p, h1, h2, h3, h4, li, blockquote, dd, figcaption, td';
-  const NESTED_CONTAINER_SELECTOR = 'p, h1, h2, h3, h4, li, ul, ol, blockquote, dd, figcaption, td, table, article, section';
-  const SKIP_ANCESTOR_SELECTOR =
-    'pre, code, kbd, samp, script, style, noscript, nav, header, footer, aside, button, textarea, input, select, svg, tool-tip, .katex, .MathJax, [contenteditable="true"], #scilocaltranslate-host';
-  const HIDDEN_TEXT_SELECTOR =
-    '.local-pr-bilingual-line, button, svg, script, style, noscript, template, tool-tip, [hidden], [aria-hidden="true"], .sr-only, .visually-hidden, .visuallyhidden, .screen-reader-text, .Tooltip';
+  const SEMANTIC_BLOCK_TAGS = new Set([
+    'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
+    'LI', 'BLOCKQUOTE', 'DT', 'DD', 'FIGCAPTION', 'CAPTION', 'SUMMARY', 'TH', 'TD',
+  ]);
+  const KNOWN_CONTENT_BLOCK_SELECTOR = [
+    'div.html-p', 'div.html-caption', 'div.html-abstract',
+    'div.para', 'div.paragraph', 'div.p', 'div[role="paragraph"]',
+    '.ltx_p', '.ltx_abstract', '.ltx_caption', '.ltx_title',
+    '[data-testid="tweetText"]', '[data-testid="UserDescription"]',
+    '[data-block-id]', 'div.gs_rs', 'div.commtext', 'span.titleline',
+    '.note_content_value', '#content-text',
+  ].join(', ');
+  const NESTED_BLOCK_SELECTOR =
+    'p, h1, h2, h3, h4, h5, h6, li, ul, ol, blockquote, dt, dd, figcaption, caption, summary, th, td, table, article, section, pre, figure';
+  const PRUNE_SUBTREE_SELECTOR = [
+    'script', 'style', 'noscript', 'template', 'svg', 'canvas', 'video', 'audio', 'iframe', 'object', 'embed',
+    'pre', 'code', 'kbd', 'samp', 'textarea', 'input', 'select', 'option', 'button',
+    'nav', 'footer', 'aside',
+    '[contenteditable="true"]', '[contenteditable=""]',
+    '[aria-hidden="true"]', '[hidden]', '.notranslate', '[translate="no"]',
+    '.MathJax', '.MathJax_Display', '.katex', '.katex-display', '.mwe-math-element',
+    '.ltx_Math', '.ltx_equation', '.ltx_equationgroup',
+    '.mfp-hide', '.mw-editsection', '.bib-tooltip', 'tool-tip',
+    '#scilocaltranslate-host', '.local-pr-bilingual-line',
+  ].join(', ');
+  const HIDDEN_TEXT_SELECTOR = [
+    '.local-pr-bilingual-line', 'button', 'svg', 'script', 'style', 'noscript', 'template',
+    'tool-tip', '[hidden]', '[aria-hidden="true"]', '.sr-only', '.visually-hidden',
+    '.visuallyhidden', '.screen-reader-text', '.Tooltip', '.mw-editsection', '.mfp-hide',
+    // Prevent KaTeX / MathJax / assistive MathML from duplicating formulas in text extraction
+    '.katex-mathml', '.MJX_Assistive_MathML', 'mjx-assistive-mml', '.MathJax_Preview',
+  ].join(', ');
+  const UI_NOISE_EXACT_RE =
+    /^(?:home|login|log in|sign in|sign up|register|menu|search|share|reply|edit|delete|close|cancel|save|next|prev|previous|back|more|less|skip to content|cookie|privacy|terms|download|pdf|xml|cite|export|view|open|show|hide|copy|like|follow|subscribe)$/i;
+  const TIMESTAMP_ONLY_RE =
+    /^(?:\d+\s*(?:s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|week|weeks|mo|month|months|y|yr|year|years)\s*ago|just now|yesterday|today|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4})$/i;
+
+  function hasVisibleNestedBlock(el, includeDiv = false) {
+    const sel = includeDiv ? `${NESTED_BLOCK_SELECTOR}, div` : NESTED_BLOCK_SELECTOR;
+    const nested = el.querySelectorAll(sel);
+    for (const child of nested) {
+      if (child.classList?.contains('local-pr-bilingual-line')) continue;
+      if (child.matches?.(HIDDEN_TEXT_SELECTOR)) continue;
+      const cs = window.getComputedStyle(child);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      if (cs.position === 'absolute' && parseFloat(cs.width) <= 2 && parseFloat(cs.height) <= 2) continue;
+      // Ignore inline/inline-block decorative spans disguised as divs (e.g. citation badges / icons)
+      if (child.tagName === 'DIV' && cs.display.startsWith('inline')) continue;
+      return true;
+    }
+    return false;
+  }
+
+  function hasDirectReadableText(el) {
+    let directLen = 0;
+    for (const node of el.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        directLen += (node.nodeValue || '').trim().length;
+        if (directLen >= 10) return true;
+      }
+    }
+    return false;
+  }
+
+  function isLeafTextContainer(el) {
+    // Matches leaf <div>/<section>/<article>/<span display:block> holding prose text
+    // (either directly or inside inline tags like <span>/<a>/<em>/<strong>/<sup>)
+    const tag = el.tagName;
+    if (tag !== 'DIV' && tag !== 'SECTION' && tag !== 'ARTICLE' && tag !== 'SPAN') return false;
+    const cs = window.getComputedStyle(el);
+    if (tag === 'SPAN' && cs.display !== 'block' && cs.display !== 'list-item') return false;
+    if (hasVisibleNestedBlock(el, true)) return false;
+    if (hasDirectReadableText(el)) return true;
+    // Also allow leaf divs whose prose is wrapped purely in inline spans/anchors (e.g., X tweets, Notion blocks)
+    for (const child of el.children) {
+      if (child.matches?.(HIDDEN_TEXT_SELECTOR)) continue;
+      const ccs = window.getComputedStyle(child);
+      if (ccs.display === 'none' || ccs.visibility === 'hidden') continue;
+      if (!ccs.display.startsWith('inline')) return false;
+    }
+    return (el.textContent || '').trim().length >= 20;
+  }
+
+  function splitLongParagraph(text, maxChars = 1400) {
+    const s = String(text || '').trim();
+    if (s.length <= maxChars + 120) return [s];
+    // Split on sentence boundaries while keeping citations/abbreviations intact as much as possible
+    const sentences = s.match(/[^.!?\n。！？]+(?:[.!?。！？]+(?:\s*[\[（(][^\]）)]{1,40}[\]）)])*|\n+|$)/g) || [s];
+    const chunks = [];
+    let cur = '';
+    for (const sent of sentences) {
+      const piece = sent.trim();
+      if (!piece) continue;
+      if (!cur) {
+        if (piece.length <= maxChars) {
+          cur = piece;
+        } else {
+          // Extremely long single sentence without period: split cleanly on clause/space
+          let rest = piece;
+          while (rest.length > maxChars) {
+            let cut = rest.lastIndexOf(' ', maxChars);
+            if (cut < maxChars * 0.5) cut = maxChars;
+            chunks.push(rest.slice(0, cut).trim());
+            rest = rest.slice(cut).trim();
+          }
+          cur = rest;
+        }
+      } else if (cur.length + 1 + piece.length <= maxChars) {
+        cur += ' ' + piece;
+      } else {
+        chunks.push(cur);
+        cur = piece;
+      }
+    }
+    if (cur) chunks.push(cur);
+    return chunks.length ? chunks : [s];
+  }
 
   function findExistingBilingualLine(el) {
     if (!el) return null;
@@ -1479,6 +1931,13 @@
     line.textContent = '…';
 
     const cs = window.getComputedStyle(el);
+    // Relax CSS line-clamp so injected bilingual line is never clipped invisible (restored on stop)
+    const clampVal = cs.webkitLineClamp || cs.lineClamp || '';
+    if (clampVal && clampVal !== 'none' && clampVal !== 'unset' && clampVal !== '0') {
+      el.dataset.sltUnclamped = '1';
+      bilingualEngine.unclampedEls.add(el);
+    }
+
     const isHorizFlexOrGrid =
       (cs.display.includes('flex') && !cs.flexDirection.startsWith('column')) ||
       cs.display.includes('grid');
@@ -1505,6 +1964,9 @@
     active: false,
     io: null,
     mo: null,
+    shadowMOs: new Set(),
+    styledRoots: new Set(),
+    unclampedEls: new Set(),
     observed: new WeakSet(),
     queued: new WeakSet(),
     pendingQueue: [],
@@ -1512,30 +1974,31 @@
     maxConcurrency: 2,
     translatedCount: 0,
     activePorts: new Set(),
-    cache: new Map(), // key: `${model}|${targetLang}|${text}` -> translatedText
+    cache: new Map(), // key: `${model}|${style}|${targetLang}|${citationMode}|${text}` -> translatedText
     hudEl: null,
     hudDot: null,
     hudText: null,
 
-    cacheKey(text) {
-      return `${settings.model}|${settings.targetLang}|${settings.citationMode || 'hide'}|${text}`;
+    cacheKey(text, modelOverride = null) {
+      const m = modelOverride || settings.model;
+      return `${m}|${settings.translationStyle || 'default'}|${settings.targetLang}|${settings.citationMode || 'hide'}|${text}`;
     },
 
-    isEligible(el) {
+    isEligible(el, isKnownExplicit = false) {
       if (!(el instanceof Element)) return false;
       if (this.observed.has(el)) return false;
       if (el.classList?.contains('local-pr-bilingual-line')) return false;
-      if (el.closest(SKIP_ANCESTOR_SELECTOR)) return false;
+      if (el.closest(PRUNE_SUBTREE_SELECTOR)) return false;
       if (findExistingBilingualLine(el) || el.querySelector('.local-pr-bilingual-line')) return false;
-      // Strict leaf-block rule: skip any container that wraps nested block/list/table children
-      // (prevents GitHub commit day groups & nested <li>/<h4> from being translated twice and piled together!)
-      if (el.querySelector(NESTED_CONTAINER_SELECTOR)) return false;
       const cs = window.getComputedStyle(el);
       if (cs.display === 'none' || cs.visibility === 'hidden') return false;
       const rect = el.getBoundingClientRect();
-      if (rect.width < 80 || rect.height < 12) return false;
+      if (rect.width < 60 || rect.height < 10) return false;
       const text = this.extractOriginalText(el);
-      if (text.length < 10 || text.length > 2200) return false;
+      const isHeading = /^H[1-6]$/.test(el.tagName);
+      const minLen = isHeading ? 4 : isKnownExplicit ? 8 : el.tagName === 'DIV' ? 18 : 10;
+      if (text.length < minLen || text.length > 12000) return false;
+      if (UI_NOISE_EXACT_RE.test(text) || TIMESTAMP_ONLY_RE.test(text)) return false;
       if (isNoiseSelection(text)) return false;
       // When auto or zh target, skip blocks that are already pure Chinese
       if ((settings.targetLang === 'auto' || settings.targetLang === 'zh') && isPredominantlyChinese(text)) {
@@ -1546,7 +2009,8 @@
 
     extractOriginalText(el) {
       // Recursively read ONLY visible human-readable text, skipping injected bilingual spans,
-      // action buttons, SVGs, and screen-reader-only (.sr-only / hidden) accessibility descriptions.
+      // action buttons, SVGs, screen-reader-only (.sr-only) text, and duplicate KaTeX/MathJax MML.
+      // Preserves arXiv HTML LaTeXML <math alttext="..."> cleanly as inline/block LaTeX.
       let out = '';
       const walk = (parent) => {
         for (const node of parent.childNodes) {
@@ -1558,13 +2022,26 @@
             if (cs.display === 'none' || cs.visibility === 'hidden') continue;
             // Skip classic 1px x 1px clipped screen-reader accessibility text
             if (cs.position === 'absolute' && parseFloat(cs.width) <= 2 && parseFloat(cs.height) <= 2) continue;
+            // Preserve native <math alttext="..."> (e.g. arXiv HTML LaTeXML) cleanly instead of garbled MML text
+            if (node.tagName.toLowerCase() === 'math') {
+              const alt = (node.getAttribute('alttext') || '').trim();
+              if (alt) {
+                const isBlock = node.getAttribute('display') === 'block';
+                out += isBlock ? ` $$${alt}$$ ` : ` $${alt}$ `;
+                continue;
+              }
+            }
+            if (node.tagName === 'BR') {
+              out += '\n';
+              continue;
+            }
             walk(node);
-            if (cs.display === 'block' || cs.display === 'flex' || node.tagName === 'BR') out += ' ';
+            if (cs.display === 'block' || cs.display === 'flex') out += ' ';
           }
         }
       };
       walk(el);
-      return out.replace(/\s+/g, ' ').trim();
+      return out.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
     },
 
     ensureHud() {
@@ -1598,18 +2075,72 @@
       }
     },
 
-    observeSubtree(root) {
-      if (!this.active || !this.io || !(root instanceof Element)) return;
-      const list = root.matches?.(BLOCK_SELECTOR)
-        ? [root, ...root.querySelectorAll(BLOCK_SELECTOR)]
-        : Array.from(root.querySelectorAll(BLOCK_SELECTOR));
-
-      for (const el of list) {
-        if (this.isEligible(el)) {
-          this.observed.add(el);
-          this.io.observe(el);
+    attachShadowRoot(shadowRoot) {
+      if (!this.active || !shadowRoot || this.styledRoots.has(shadowRoot)) return;
+      this.styledRoots.add(shadowRoot);
+      ensureBilingualStyle(shadowRoot);
+      const smo = new MutationObserver((mutations) => {
+        if (!this.active) return;
+        for (const m of mutations) {
+          for (const node of m.addedNodes) {
+            if (node.nodeType === Node.ELEMENT_NODE && !node.classList?.contains('local-pr-bilingual-line')) {
+              this.observeSubtree(node);
+            }
+          }
         }
-      }
+      });
+      smo.observe(shadowRoot, { childList: true, subtree: true });
+      this.shadowMOs.add(smo);
+    },
+
+    observeSubtree(root) {
+      if (!this.active || !this.io || !root) return;
+      const walk = (node) => {
+        if (!node || !this.active) return;
+        if (node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
+          for (const ch of node.children) walk(ch);
+          return;
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        if (node === host || node.id === 'scilocaltranslate-host') return;
+        if (node.matches?.(PRUNE_SUBTREE_SELECTOR)) return;
+
+        const cs = window.getComputedStyle(node);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return;
+
+        // Pierce open Shadow DOM (Reddit shreddit-post/comment, YouTube, Web Components)
+        if (node.shadowRoot) {
+          this.attachShadowRoot(node.shadowRoot);
+          walk(node.shadowRoot);
+        }
+
+        const isKnownExplicit = Boolean(node.matches?.(KNOWN_CONTENT_BLOCK_SELECTOR));
+        const isSemantic = SEMANTIC_BLOCK_TAGS.has(node.tagName);
+
+        if (isKnownExplicit || isSemantic) {
+          const isDiv = node.tagName === 'DIV';
+          if (!hasVisibleNestedBlock(node, isDiv)) {
+            if (this.isEligible(node, isKnownExplicit)) {
+              this.observed.add(node);
+              this.io.observe(node);
+            }
+            return; // Stop descending into leaf text block
+          }
+          // Container wraps nested blocks -> descend into children cleanly
+        } else if (isLeafTextContainer(node)) {
+          if (this.isEligible(node, false)) {
+            this.observed.add(node);
+            this.io.observe(node);
+          }
+          return;
+        }
+
+        for (const ch of node.children) {
+          walk(ch);
+        }
+      };
+
+      walk(root);
     },
 
     enqueue(el) {
@@ -1653,84 +2184,210 @@
       this.updateHud();
     },
 
-    async translateBlock(item) {
-      const { el, text } = item;
-      const key = this.cacheKey(text);
+    openParagraphModelPicker(anchorEl, item, line) {
+      closeContextMenu();
+      const backdrop = document.createElement('div');
+      backdrop.className = 'pr-menu-backdrop';
+      const dismiss = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeContextMenu();
+      };
+      backdrop.addEventListener('pointerdown', dismiss);
+      backdrop.addEventListener('mousedown', dismiss);
+      backdrop.addEventListener('contextmenu', dismiss);
+      layer.appendChild(backdrop);
+      activeMenuBackdrop = backdrop;
 
-      // Inject placeholder in rAF for smooth rendering (flexbox/grid-safe placement)
+      const menu = document.createElement('div');
+      menu.className = 'pr-submenu';
+      const head = document.createElement('div');
+      head.className = 'pr-menu-head';
+      head.textContent = '仅用所选模型补译本段（不改默认）';
+      menu.appendChild(head);
+
+      const models = Array.from(new Set([settings.model, ...(installedModels || [])])).filter(Boolean);
+      for (const mid of models) {
+        const row = document.createElement('div');
+        row.className = 'pr-menu-item';
+        row.title = mid;
+        const span = document.createElement('span');
+        span.textContent = mid === settings.model ? `● ${mid}` : `○ ${mid}`;
+        row.appendChild(span);
+        row.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          closeContextMenu();
+          line.classList.add('loading');
+          line.textContent = `使用 ${mid} 重译中…`;
+          this.translateBlock(item, mid, true);
+        });
+        menu.appendChild(row);
+      }
+
+      layer.appendChild(menu);
+      const r = anchorEl.getBoundingClientRect();
+      const pos = clampPosition(r.left, r.bottom + 4, menu);
+      menu.style.left = `${pos.left}px`;
+      menu.style.top = `${pos.top}px`;
+      activeContextMenu = menu;
+    },
+
+    attachRetryControls(line, item, labelText) {
+      const retryBtn = document.createElement('span');
+      retryBtn.className = 'local-pr-bilingual-retry';
+      retryBtn.textContent = '↻ 重试';
+      retryBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        line.classList.add('loading');
+        line.textContent = '…';
+        this.translateBlock(item, null, true);
+      });
+      const switchBtn = document.createElement('span');
+      switchBtn.className = 'local-pr-bilingual-retry';
+      switchBtn.textContent = '⇄ 换模型';
+      switchBtn.title = '只用其他本机模型补译本段，不改变默认模型';
+      switchBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.openParagraphModelPicker(switchBtn, item, line);
+      });
+      if (labelText) {
+        const badge = document.createElement('span');
+        badge.style.opacity = '0.72';
+        badge.style.fontSize = '0.85em';
+        badge.style.marginLeft = '6px';
+        badge.textContent = labelText;
+        line.appendChild(badge);
+      }
+      line.appendChild(retryBtn);
+      line.appendChild(switchBtn);
+    },
+
+    streamSingleSegment(segText, modelOverride, onProgress) {
+      return new Promise((resolve) => {
+        const port = chrome.runtime.connect({ name: 'translate-stream' });
+        this.activePorts.add(port);
+        let acc = '';
+        let settled = false;
+
+        const finish = (res) => {
+          if (settled) return;
+          settled = true;
+          this.activePorts.delete(port);
+          try {
+            port.disconnect();
+          } catch {
+            // ignore
+          }
+          resolve(res);
+        };
+
+        port.onDisconnect.addListener(() => finish({ ok: false, aborted: true, text: acc }));
+        port.onMessage.addListener((msg) => {
+          if (!this.active) {
+            finish({ ok: false, aborted: true, text: acc });
+            return;
+          }
+          if (msg.type === 'CHUNK') {
+            acc += msg.chunk;
+            onProgress(acc);
+          } else if (msg.type === 'DONE') {
+            const m = msg.metrics || {};
+            const rawFinal = m.abortedRepetition && m.cleanText ? m.cleanText : acc;
+            finish({
+              ok: true,
+              text: cleanTranslation(rawFinal),
+              abortedRepetition: Boolean(m.abortedRepetition),
+            });
+          } else if (msg.type === 'ERROR') {
+            finish({ ok: false, error: msg.error || '翻译失败', text: acc });
+          }
+        });
+
+        const reqPayload = { type: 'TRANSLATE_TEXT', text: segText };
+        if (modelOverride) reqPayload.model = modelOverride;
+        port.postMessage(reqPayload);
+      });
+    },
+
+    async translateBlock(item, modelOverride = null, bypassCache = false) {
+      const { el, text } = item;
+      const key = this.cacheKey(text, modelOverride);
+
+      // Inject placeholder in rAF for smooth rendering (flexbox/grid/line-clamp safe placement)
       const line = await new Promise((resolve) =>
         requestAnimationFrame(() => resolve(mountBilingualLine(el)))
       );
 
-      // Instant cache hit!
-      if (this.cache.has(key)) {
-        line.classList.remove('loading');
-        line.textContent = this.cache.get(key);
-        this.translatedCount += 1;
-        this.updateHud();
-        return;
+      // Instant in-memory or persistent LRU cache hit!
+      if (!bypassCache) {
+        if (this.cache.has(key)) {
+          line.classList.remove('loading');
+          line.textContent = this.cache.get(key);
+          this.translatedCount += 1;
+          this.updateHud();
+          return;
+        }
+        try {
+          const cached = await chrome.runtime.sendMessage({ type: 'CACHE_GET', key });
+          if (cached?.ok && cached.value && line.isConnected) {
+            this.cache.set(key, cached.value);
+            line.classList.remove('loading');
+            line.textContent = cached.value;
+            this.translatedCount += 1;
+            this.updateHud();
+            return;
+          }
+        } catch {
+          // ignore cache lookup error
+        }
       }
 
       this.inFlight += 1;
       this.updateHud();
 
       try {
-        await new Promise((resolve) => {
-          const port = chrome.runtime.connect({ name: 'translate-stream' });
-          this.activePorts.add(port);
-          let acc = '';
-          let settled = false;
+        // Auto-split very long academic paragraphs (> 1400 chars) on sentence boundaries
+        // so compact local 1.8B/4B models preserve high quality without dropping long blocks.
+        const chunks = splitLongParagraph(text, 1400);
+        const doneParts = [];
+        let hadRepetition = false;
+        let failed = false;
 
-          const finish = () => {
-            if (settled) return;
-            settled = true;
-            this.activePorts.delete(port);
-            try {
-              port.disconnect();
-            } catch {
-              // ignore
-            }
-            resolve();
-          };
-
-          port.onDisconnect.addListener(finish);
-          port.onMessage.addListener((msg) => {
-            if (!this.active || !line.isConnected) {
-              finish();
-              return;
-            }
-            if (msg.type === 'CHUNK') {
-              if (!acc) line.classList.remove('loading');
-              acc += msg.chunk;
-              line.textContent = panguSpacing(acc);
-            } else if (msg.type === 'DONE') {
-              const finalTxt = cleanTranslation(acc);
-              line.classList.remove('loading');
-              line.textContent = finalTxt;
-              if (finalTxt) {
-                this.cache.set(key, finalTxt);
-                this.translatedCount += 1;
-              }
-              finish();
-            } else if (msg.type === 'ERROR') {
-              line.classList.remove('loading');
-              line.textContent = '翻译失败';
-              const retryBtn = document.createElement('span');
-              retryBtn.className = 'local-pr-bilingual-retry';
-              retryBtn.textContent = '↻ 重试';
-              retryBtn.addEventListener('click', (ev) => {
-                ev.stopPropagation();
-                line.classList.add('loading');
-                line.textContent = '…';
-                this.translateBlock(item);
-              });
-              line.appendChild(retryBtn);
-              finish();
-            }
+        for (let ci = 0; ci < chunks.length; ci++) {
+          if (!this.active || !line.isConnected) return;
+          const prefix = doneParts.length ? doneParts.join('') : '';
+          const res = await this.streamSingleSegment(chunks[ci], modelOverride, (partial) => {
+            if (!this.active || !line.isConnected) return;
+            line.classList.remove('loading');
+            line.textContent = panguSpacing(prefix + partial);
           });
+          if (!this.active || !line.isConnected) return;
+          if (!res.ok) {
+            if (res.aborted) return;
+            failed = true;
+            break;
+          }
+          if (res.abortedRepetition) hadRepetition = true;
+          if (res.text) doneParts.push(res.text);
+        }
 
-          port.postMessage({ type: 'TRANSLATE_TEXT', text });
-        });
+        if (failed) {
+          line.classList.remove('loading');
+          line.textContent = doneParts.length ? panguSpacing(doneParts.join('')) + ' ' : '翻译失败';
+          this.attachRetryControls(line, item, doneParts.length ? '部分失败' : '');
+          return;
+        }
+
+        const finalTxt = cleanTranslation(doneParts.join(''));
+        line.classList.remove('loading');
+        line.textContent = finalTxt;
+        if (hadRepetition) {
+          this.attachRetryControls(line, item, '⚠ 已拦截复读');
+        } else if (finalTxt) {
+          this.cache.set(key, finalTxt);
+          chrome.runtime.sendMessage({ type: 'CACHE_SET', key, value: finalTxt }).catch(() => {});
+          this.translatedCount += 1;
+        }
       } finally {
         this.inFlight = Math.max(0, this.inFlight - 1);
         this.updateHud();
@@ -1740,7 +2397,9 @@
 
     start() {
       if (this.active) return;
-      ensureBilingualStyle();
+      this.styledRoots.clear();
+      this.styledRoots.add(document);
+      ensureBilingualStyle(document);
       this.active = true;
       this.observed = new WeakSet();
       this.queued = new WeakSet();
@@ -1793,6 +2452,14 @@
         this.mo.disconnect();
         this.mo = null;
       }
+      for (const smo of this.shadowMOs) {
+        try {
+          smo.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+      this.shadowMOs.clear();
       for (const port of this.activePorts) {
         try {
           port.disconnect();
@@ -1807,6 +2474,24 @@
         this.hudEl.remove();
         this.hudEl = null;
       }
+      for (const el of this.unclampedEls) {
+        try {
+          delete el.dataset.sltUnclamped;
+        } catch {
+          // ignore
+        }
+      }
+      this.unclampedEls.clear();
+      for (const root of this.styledRoots) {
+        try {
+          for (const node of root.querySelectorAll('.local-pr-bilingual-line')) {
+            node.remove();
+          }
+        } catch {
+          // ignore
+        }
+      }
+      this.styledRoots.clear();
       for (const node of document.querySelectorAll('.local-pr-bilingual-line')) {
         node.remove();
       }
@@ -1859,10 +2544,133 @@
     port.postMessage({ type: 'TRANSLATE_TEXT', text });
   }
 
-  // --- Selection Trigger ---
+  // --- Selection Trigger & Editable / Fullscreen Protection ---
+  function isEditableElement(node) {
+    const el = node instanceof Element ? node : node?.parentElement;
+    if (!el) return false;
+    if (el.isContentEditable) return true;
+    const tag = el.tagName;
+    if (tag === 'TEXTAREA') return true;
+    if (tag === 'INPUT') {
+      const t = (el.getAttribute('type') || 'text').toLowerCase();
+      return !['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image'].includes(t);
+    }
+    return Boolean(el.closest?.('[contenteditable="true"], [contenteditable=""], textarea, input'));
+  }
+
+  document.addEventListener('contextmenu', (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    if (target?.tagName === 'IMG') {
+      lastContextImageEl = target;
+    } else if (target?.closest) {
+      lastContextImageEl = target.closest('img') || null;
+    } else {
+      lastContextImageEl = null;
+    }
+  });
+
+  // --- Hover Image Action Pill (Zero Right-Click Needed; Penetrates Overlays) ---
+  function hideHoverImgPill() {
+    clearTimeout(hoverImgHideTimer);
+    if (activeHoverImgPill) {
+      activeHoverImgPill.remove();
+      activeHoverImgPill = null;
+    }
+    hoveredImageEl = null;
+  }
+
+  function scheduleHideHoverImgPill() {
+    clearTimeout(hoverImgHideTimer);
+    hoverImgHideTimer = setTimeout(hideHoverImgPill, 220);
+  }
+
+  function findDiagramImageAtPoint(x, y) {
+    if (document.fullscreenElement) return null;
+    const els = document.elementsFromPoint ? document.elementsFromPoint(x, y) : [];
+    for (const el of els) {
+      if (el === host || el.closest?.('#scilocaltranslate-host')) return null;
+      if (el.tagName === 'IMG') {
+        const r = el.getBoundingClientRect();
+        if (r.width >= 180 && r.height >= 120) return el;
+      }
+    }
+    return null;
+  }
+
+  function showHoverImgPillFor(imgEl) {
+    if (!imgEl || !imgEl.isConnected || document.fullscreenElement) return;
+    clearTimeout(hoverImgHideTimer);
+    const rect = imgEl.getBoundingClientRect();
+    if (rect.width < 180 || rect.height < 120 || rect.bottom < 0 || rect.top > window.innerHeight) {
+      hideHoverImgPill();
+      return;
+    }
+    hoveredImageEl = imgEl;
+    if (!activeHoverImgPill) {
+      const pill = document.createElement('button');
+      pill.className = 'pr-img-hover-pill';
+      pill.textContent = '🖼 译图';
+      pill.title = '图内就地翻译（保留原图版面）';
+      pill.addEventListener('mouseenter', () => clearTimeout(hoverImgHideTimer));
+      pill.addEventListener('mouseleave', scheduleHideHoverImgPill);
+      pill.addEventListener('mousedown', (ev) => ev.stopPropagation());
+      pill.addEventListener('click', async (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const targetImg = hoveredImageEl;
+        hideHoverImgPill();
+        if (!targetImg) return;
+        const b64 = await extractImageBase64(targetImg, targetImg.currentSrc || targetImg.src || '');
+        if (!b64) {
+          showInputPill(
+            { left: ev.clientX, top: ev.clientY },
+            '未能直接读取该图，请按 Alt+S 后按 Tab 框选图内翻译',
+            null,
+            null,
+            3500
+          );
+          return;
+        }
+        const r = targetImg.getBoundingClientRect();
+        openInPlaceImageOverlay({
+          origBase64: b64,
+          imgEl: targetImg,
+          x: Math.max(16, r.left),
+          y: Math.max(16, r.top),
+        });
+      });
+      layer.appendChild(pill);
+      activeHoverImgPill = pill;
+    }
+    const left = Math.min(window.innerWidth - 78, Math.max(8, rect.right - 72));
+    const top = Math.min(window.innerHeight - 34, Math.max(8, rect.top + 8));
+    activeHoverImgPill.style.left = `${left}px`;
+    activeHoverImgPill.style.top = `${top}px`;
+  }
+
+  document.addEventListener('scroll', hideHoverImgPill, { passive: true, capture: true });
+
+  document.addEventListener('fullscreenchange', () => {
+    const fs = Boolean(document.fullscreenElement);
+    if (bilingualEngine.hudEl) {
+      bilingualEngine.hudEl.style.display = fs ? 'none' : '';
+    }
+    if (fs) {
+      removeTriggerDot();
+      hideHoverImgPill();
+    }
+  });
+
   document.addEventListener('mousemove', (e) => {
     lastPointer = { x: e.clientX, y: e.clientY };
     lastHoverElement = e.target;
+    if (e.target === host) return;
+    const imgCandidate = findDiagramImageAtPoint(e.clientX, e.clientY);
+    if (imgCandidate) {
+      showHoverImgPillFor(imgCandidate);
+    } else if (activeHoverImgPill) {
+      scheduleHideHoverImgPill();
+    }
   });
 
   document.addEventListener('mousedown', (e) => {
@@ -1873,12 +2681,13 @@
   });
 
   document.addEventListener('mouseup', (e) => {
-    if (e.button !== 0 || e.target === host) return;
+    if (e.button !== 0 || e.target === host || document.fullscreenElement) return;
     const curHost = location.hostname || '';
     if (Array.isArray(settings.disabledHosts) && curHost && settings.disabledHosts.includes(curHost)) {
       removeTriggerDot();
       return;
     }
+    const inEditable = isEditableElement(e.target);
     setTimeout(() => {
       const sel = window.getSelection();
       const text = (sel ? sel.toString() : '').trim();
@@ -1889,7 +2698,8 @@
       const anchorX = e.clientX + 10;
       const anchorY = e.clientY + 12;
 
-      if (settings.instantSelect) {
+      // Protect drafts in input/textarea/contenteditable: never auto-fire instantSelect
+      if (settings.instantSelect && !inEditable) {
         createFloatingCard({ x: anchorX, y: anchorY, sourceText: text });
         return;
       }
@@ -1898,7 +2708,7 @@
       const dot = document.createElement('button');
       dot.className = 'trigger-dot';
       dot.textContent = '译';
-      dot.title = '点击本地翻译 (Alt+T)';
+      dot.title = '点击本地翻译';
       dot.style.left = `${Math.min(window.innerWidth - 36, anchorX)}px`;
       dot.style.top = `${Math.min(window.innerHeight - 36, anchorY)}px`;
       dot.addEventListener('mousedown', (ev) => ev.stopPropagation());
@@ -1911,32 +2721,592 @@
     }, 10);
   });
 
+  // --- Offline Input-Box Translation (Alt+`) with Race Protection & Undo ---
+  function clearInputPill() {
+    if (activeInputPill) {
+      activeInputPill.remove();
+      activeInputPill = null;
+    }
+  }
+
+  function showInputPill(anchorRect, text, actionLabel = null, onAction = null, autoHideMs = 0) {
+    clearInputPill();
+    const pill = document.createElement('div');
+    pill.className = 'pr-input-pill';
+    const span = document.createElement('span');
+    span.textContent = text;
+    pill.appendChild(span);
+    if (actionLabel && onAction) {
+      const btn = document.createElement('button');
+      btn.textContent = actionLabel;
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        onAction();
+        clearInputPill();
+      });
+      pill.appendChild(btn);
+    }
+    layer.appendChild(pill);
+    activeInputPill = pill;
+    const left = Math.max(12, Math.min(window.innerWidth - 280, (anchorRect?.left || 24)));
+    const top = Math.max(12, (anchorRect?.top || 60) - 36);
+    pill.style.left = `${left}px`;
+    pill.style.top = `${top}px`;
+    if (autoHideMs > 0) {
+      setTimeout(() => {
+        if (activeInputPill === pill) clearInputPill();
+      }, autoHideMs);
+    }
+  }
+
+  function readEditableValue(el) {
+    if (!el) return '';
+    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') return el.value || '';
+    return el.innerText || el.textContent || '';
+  }
+
+  function replaceEditableValue(el, newText) {
+    if (!el || !el.isConnected) return false;
+    el.focus();
+    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+      try {
+        el.select();
+        if (document.execCommand('insertText', false, newText)) return true;
+      } catch {
+        // fallback below
+      }
+      el.value = newText;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    }
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      if (document.execCommand('insertText', false, newText)) return true;
+    } catch {
+      // fallback below
+    }
+    el.innerText = newText;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }
+
+  async function translateFocusedInputBox() {
+    const active = document.activeElement;
+    if (!isEditableElement(active)) return;
+    const el = active.isContentEditable || active.tagName === 'INPUT' || active.tagName === 'TEXTAREA'
+      ? active
+      : active.closest?.('[contenteditable="true"], [contenteditable=""], textarea, input');
+    if (!el) return;
+
+    const snapshot = readEditableValue(el);
+    const trimmed = snapshot.trim();
+    if (!trimmed) return;
+    const rect = el.getBoundingClientRect();
+    showInputPill(rect, `本地翻译输入框中 (${settings.model})…`);
+
+    try {
+      const resp = await chrome.runtime.sendMessage({
+        type: 'TRANSLATE_INPUT_ONCE',
+        text: trimmed,
+      });
+      if (!resp?.ok || !resp.text) {
+        showInputPill(rect, `翻译失败：${resp?.error || 'Ollama 未连接'}`, null, null, 3500);
+        return;
+      }
+      const translated = cleanTranslation(resp.text);
+      // Race-condition protection: never clobber if user edited or switched away
+      if (!el.isConnected || readEditableValue(el) !== snapshot) {
+        showInputPill(
+          rect,
+          '输入框内容已变更，未覆盖新内容',
+          '复制译文',
+          () => navigator.clipboard.writeText(translated).catch(() => {}),
+          6000
+        );
+        return;
+      }
+      replaceEditableValue(el, translated);
+      showInputPill(
+        rect,
+        '✓ 已替换为本地译文',
+        '撤销',
+        () => replaceEditableValue(el, snapshot),
+        5000
+      );
+    } catch (err) {
+      showInputPill(rect, `输入框翻译失败：${err?.message || err}`, null, null, 3500);
+    }
+  }
+
+  // --- 3-Tier Zero-New-Permission Image Capture & Web In-Place Diagram Overlay ---
+  async function extractImageBase64(imgEl, srcUrl) {
+    // Tier 1: Direct natural-resolution canvas read (same-origin / CORS-enabled images)
+    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {
+      try {
+        const c = document.createElement('canvas');
+        c.width = imgEl.naturalWidth;
+        c.height = imgEl.naturalHeight;
+        c.getContext('2d').drawImage(imgEl, 0, 0);
+        return c.toDataURL('image/png').split(',')[1];
+      } catch {
+        // Cross-origin tainted canvas -> proceed to Tier 2
+      }
+    }
+    // Tier 2: Service worker fetch (works when server allows fetch without extra permissions)
+    const url = srcUrl || imgEl?.currentSrc || imgEl?.src || '';
+    if (url && /^https?:\/\//.test(url)) {
+      try {
+        const r = await chrome.runtime.sendMessage({ type: 'FETCH_IMAGE_BASE64', url });
+        if (r?.ok && r.base64) return r.base64;
+      } catch {
+        // Proceed to Tier 3
+      }
+    }
+    // Tier 3: Zero-permission visible-tab crop via activeTab captureVisibleTab
+    if (imgEl && imgEl.isConnected) {
+      const rect = imgEl.getBoundingClientRect();
+      if (rect.width >= 20 && rect.height >= 20) {
+        const cap = await chrome.runtime.sendMessage({ type: 'CAPTURE_TAB' });
+        if (cap?.ok && cap.dataUrl) {
+          const shot = new Image();
+          shot.src = cap.dataUrl;
+          await shot.decode();
+          const sx = shot.naturalWidth / window.innerWidth;
+          const sy = shot.naturalHeight / window.innerHeight;
+          const vx = Math.max(0, rect.left);
+          const vy = Math.max(0, rect.top);
+          const vw = Math.min(window.innerWidth - vx, rect.right - vx);
+          const vh = Math.min(window.innerHeight - vy, rect.bottom - vy);
+          if (vw >= 12 && vh >= 12) {
+            const cw = Math.max(1, Math.round(vw * sx));
+            const ch = Math.max(1, Math.round(vh * sy));
+            const c = document.createElement('canvas');
+            c.width = cw;
+            c.height = ch;
+            c.getContext('2d').drawImage(shot, Math.round(vx * sx), Math.round(vy * sy), cw, ch, 0, 0, cw, ch);
+            return c.toDataURL('image/png').split(',')[1];
+          }
+        }
+      }
+    }
+    return '';
+  }
+
+  async function openInPlaceImageOverlay({ origBase64, imgEl = null, x = 100, y = 80 }) {
+    if (!origBase64) return;
+    const origDataUrl = `data:image/png;base64,${origBase64}`;
+    let translatedDataUrl = '';
+    let translatedBase64 = '';
+    let activeModel = settings.model;
+    let zoom = 1.0;
+    let splitMode = false;
+    let peekOrig = false;
+    let overlayApplied = false;
+    let savedOrigSrc = imgEl ? imgEl.src : '';
+    let savedOrigSrcset = imgEl ? imgEl.srcset : '';
+
+    const card = document.createElement('div');
+    card.className = 'pr-img-card';
+    card.style.left = `${Math.max(16, Math.min(window.innerWidth - 460, x))}px`;
+    card.style.top = `${Math.max(16, Math.min(window.innerHeight - 360, y))}px`;
+
+    const bar = document.createElement('div');
+    bar.className = 'pr-img-bar';
+    const titleEl = document.createElement('span');
+    titleEl.className = 'pr-img-title';
+    titleEl.textContent = '🖼 图内就地翻译中…';
+    const actions = document.createElement('div');
+    actions.className = 'pr-img-actions';
+
+    const mkBtn = (label, title) => {
+      const b = document.createElement('button');
+      b.className = 'pr-img-btn';
+      b.textContent = label;
+      if (title) b.title = title;
+      return b;
+    };
+
+    const btnModel = mkBtn(`${shortModelLabel(activeModel)} ▾`, `切换翻译模型（当前：${activeModel}）`);
+    btnModel.classList.add('pr-img-model-btn');
+    const btnOrig = mkBtn('原图', '按住 Space 也可闪看原图');
+    const btnSplit = mkBtn('对照', '左右并排对照原图与译图');
+    const btnOverlay = imgEl ? mkBtn('覆叠原图', '将译后图直接替换到网页原图位置（可随时恢复）') : null;
+    const btnDesktop = mkBtn('桌面编辑 ↗', '发送到桌面端 TranslatedImageWindow 双击改字或单框还原');
+    const btnCopy = mkBtn('复制', '复制高清译图 PNG');
+    const btnSave = mkBtn('保存', '下载高清译图 PNG');
+    const btnClose = mkBtn('×', '关闭 (Esc / 中键)');
+
+    actions.append(btnModel, btnOrig, btnSplit);
+    if (btnOverlay) actions.append(btnOverlay);
+    actions.append(btnDesktop, btnCopy, btnSave, btnClose);
+    bar.append(titleEl, actions);
+
+    const stage = document.createElement('div');
+    stage.className = 'pr-img-stage';
+    const loadingEl = document.createElement('div');
+    loadingEl.className = 'pr-img-loading';
+    loadingEl.textContent = '正在调用本机离线 OCR + 擦除重绘引擎 (:17432)…';
+    stage.appendChild(loadingEl);
+
+    const toast = document.createElement('div');
+    toast.className = 'pr-toast';
+    let toastTimer = null;
+    const showToast = (msg) => {
+      toast.textContent = msg;
+      toast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('show'), 1800);
+    };
+
+    card.append(bar, stage, toast);
+    layer.appendChild(card);
+
+    let naturalW = 540;
+    const renderStage = () => {
+      if (!translatedDataUrl) return;
+      stage.innerHTML = '';
+      const targetW = Math.round(naturalW * zoom);
+      if (splitMode) {
+        const iOrig = document.createElement('img');
+        iOrig.src = origDataUrl;
+        iOrig.style.width = `${Math.round(targetW * 0.68)}px`;
+        const iTrans = document.createElement('img');
+        iTrans.src = translatedDataUrl;
+        iTrans.style.width = `${Math.round(targetW * 0.68)}px`;
+        stage.append(iOrig, iTrans);
+      } else {
+        const img = document.createElement('img');
+        img.src = peekOrig ? origDataUrl : translatedDataUrl;
+        img.style.width = `${targetW}px`;
+        stage.appendChild(img);
+      }
+      btnOrig.classList.toggle('active', peekOrig && !splitMode);
+      btnSplit.classList.toggle('active', splitMode);
+    };
+
+    const restorePageImg = () => {
+      if (overlayApplied && imgEl && imgEl.isConnected) {
+        imgEl.src = savedOrigSrc;
+        imgEl.srcset = savedOrigSrcset;
+        overlayApplied = false;
+        if (btnOverlay) {
+          btnOverlay.textContent = '覆叠原图';
+          btnOverlay.classList.remove('active');
+        }
+      }
+    };
+
+    const onKeyDown = (ev) => {
+      if (ev.code === 'Space' && !ev.repeat && translatedDataUrl && !isEditableElement(document.activeElement)) {
+        ev.preventDefault();
+        peekOrig = true;
+        renderStage();
+      }
+    };
+    const onKeyUp = (ev) => {
+      if (ev.code === 'Space' && peekOrig) {
+        peekOrig = false;
+        renderStage();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+
+    // Drag bar
+    let dragging = false;
+    let sx = 0, sy = 0, ox = 0, oy = 0;
+    bar.addEventListener('mousedown', (ev) => {
+      if (ev.button === 1) { ev.preventDefault(); cardApi.destroy(); return; }
+      if (ev.button !== 0 || ev.target.closest('button')) return;
+      dragging = true;
+      sx = ev.clientX; sy = ev.clientY;
+      ox = parseFloat(card.style.left) || 0;
+      oy = parseFloat(card.style.top) || 0;
+      ev.preventDefault();
+    });
+    const onMove = (ev) => {
+      if (!dragging) return;
+      card.style.left = `${ox + (ev.clientX - sx)}px`;
+      card.style.top = `${oy + (ev.clientY - sy)}px`;
+    };
+    const onUp = () => { dragging = false; };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+
+    stage.addEventListener('wheel', (ev) => {
+      if (!translatedDataUrl) return;
+      ev.preventDefault();
+      const factor = ev.deltaY < 0 ? 1.12 : 0.89;
+      zoom = Math.max(0.35, Math.min(3.0, zoom * factor));
+      renderStage();
+      showToast(`${Math.round(zoom * 100)}%`);
+    }, { passive: false });
+
+    const cardApi = {
+      destroy: () => {
+        window.removeEventListener('keydown', onKeyDown);
+        window.removeEventListener('keyup', onKeyUp);
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        openCards.delete(cardApi);
+        card.remove();
+      },
+    };
+    openCards.add(cardApi);
+
+    btnOrig.addEventListener('click', () => {
+      splitMode = false;
+      peekOrig = !peekOrig;
+      renderStage();
+    });
+    btnSplit.addEventListener('click', () => {
+      splitMode = !splitMode;
+      if (splitMode) peekOrig = false;
+      renderStage();
+    });
+    if (btnOverlay) {
+      btnOverlay.addEventListener('click', () => {
+        if (!translatedDataUrl || !imgEl || !imgEl.isConnected) return;
+        if (!overlayApplied) {
+          imgEl.srcset = '';
+          imgEl.src = translatedDataUrl;
+          overlayApplied = true;
+          btnOverlay.textContent = '恢复原图';
+          btnOverlay.classList.add('active');
+          showToast('✓ 已覆叠到网页原图');
+        } else {
+          restorePageImg();
+          showToast('已恢复网页原图');
+        }
+      });
+    }
+    btnDesktop.addEventListener('click', async () => {
+      const r = await chrome.runtime.sendMessage({
+        type: 'OPEN_IMAGE_IN_DESKTOP',
+        imageBase64: origBase64,
+        model: settings.model,
+      });
+      if (r?.ok) showToast('✓ 已在桌面端打开分层编辑窗');
+      else showToast('请先启动桌面端 SciLocalTranslate');
+    });
+    btnCopy.addEventListener('click', async () => {
+      if (!translatedBase64) return;
+      try {
+        const bin = atob(translatedBase64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const blob = new Blob([bytes], { type: 'image/png' });
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        showToast('✓ 已复制译图 PNG');
+      } catch {
+        showToast('复制失败，请使用「保存」');
+      }
+    });
+    btnSave.addEventListener('click', () => {
+      if (!translatedDataUrl) return;
+      const a = document.createElement('a');
+      a.href = translatedDataUrl;
+      a.download = `scilocaltranslate-diagram-${Date.now()}.png`;
+      a.click();
+      showToast('✓ 已下载译图 PNG');
+    });
+    btnClose.addEventListener('click', () => cardApi.destroy());
+
+    const runInPlaceTranslate = async (modelToUse) => {
+      activeModel = modelToUse || settings.model;
+      btnModel.textContent = `${shortModelLabel(activeModel)} ▾`;
+      btnModel.title = `切换翻译模型（当前：${activeModel}）`;
+      titleEl.textContent = `🖼 图内翻译中 (${shortModelLabel(activeModel)})…`;
+      if (!translatedDataUrl) {
+        stage.innerHTML = '';
+        const l = document.createElement('div');
+        l.className = 'pr-img-loading';
+        l.textContent = '正在调用本机离线 OCR + 擦除重绘引擎 (:17432)…';
+        stage.appendChild(l);
+      } else {
+        showToast(`使用 ${shortModelLabel(activeModel)} 重译中…`);
+      }
+
+      const resp = await chrome.runtime.sendMessage({
+        type: 'TRANSLATE_IMAGE_INPLACE',
+        imageBase64: origBase64,
+        model: activeModel,
+        targetLang: settings.targetLang,
+      });
+
+      if (!resp?.ok) {
+        if (resp?.bridgeOffline) {
+          cardApi.destroy();
+          const fallback = createFloatingCard({ x, y, imageBase64: origBase64 });
+          showInputPill(
+            { left: x, top: y + 40 },
+            '桌面端未启动，已切本机 VLM 看图译文（启动桌面端可图内重绘）',
+            null,
+            null,
+            4500
+          );
+          return fallback;
+        }
+        showToast(`图内翻译失败：${resp?.error || '未知错误'}`);
+        return;
+      }
+
+      translatedBase64 = resp.image_base64;
+      translatedDataUrl = `data:image/png;base64,${translatedBase64}`;
+      const probe = new Image();
+      probe.src = translatedDataUrl;
+      await probe.decode().catch(() => {});
+      const maxInitW = Math.min(window.innerWidth * 0.72, 860);
+      naturalW = Math.min(maxInitW, Math.max(280, probe.naturalWidth || 540));
+
+      const tCnt = resp.translated_count ?? (resp.blocks?.length || 0);
+      const sCnt = resp.skipped_count ?? 0;
+      const sec = resp.translate_ms ? `${(resp.translate_ms / 1000).toFixed(1)}s` : '';
+      titleEl.textContent = `🖼 重绘 ${tCnt} 处${sCnt ? ` · 保留 ${sCnt} 处` : ''}${sec ? ` · ${sec}` : ''}`;
+      if (overlayApplied && imgEl && imgEl.isConnected) {
+        imgEl.src = translatedDataUrl;
+      }
+      renderStage();
+      requestAnimationFrame(() => {
+        const pos = clampPosition(parseFloat(card.style.left) || x, parseFloat(card.style.top) || y, card);
+        card.style.left = `${pos.left}px`;
+        card.style.top = `${pos.top}px`;
+      });
+    };
+
+    const openImageModelPopover = (anchor) => {
+      closeContextMenu();
+      const backdrop = document.createElement('div');
+      backdrop.className = 'pr-menu-backdrop';
+      backdrop.addEventListener('mousedown', (ev) => { ev.stopPropagation(); closeContextMenu(); });
+      layer.appendChild(backdrop);
+      activeMenuBackdrop = backdrop;
+
+      const models = Array.from(new Set([activeModel, settings.model, ...(installedModels || [])])).filter(Boolean);
+      const sub = openCompactSubmenu(
+        anchor,
+        models.map((m) => ({
+          label: `${m === activeModel ? '● ' : '○ '}${m}`,
+          title: m,
+          hint: m === activeModel ? '当前' : '',
+          onClick: async () => {
+            await runInPlaceTranslate(m);
+          },
+        })),
+        true
+      );
+      activeContextMenu = sub;
+      activeSubmenu = null;
+    };
+
+    btnModel.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      openImageModelPopover(btnModel);
+    });
+
+    // Right-click menu inside the translated image card itself!
+    stage.addEventListener('contextmenu', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeContextMenu();
+      const backdrop = document.createElement('div');
+      backdrop.className = 'pr-menu-backdrop';
+      const dismiss = (e) => { e.preventDefault(); e.stopPropagation(); closeContextMenu(); };
+      backdrop.addEventListener('pointerdown', dismiss);
+      backdrop.addEventListener('mousedown', dismiss);
+      backdrop.addEventListener('contextmenu', dismiss);
+      layer.appendChild(backdrop);
+      activeMenuBackdrop = backdrop;
+
+      const menu = document.createElement('div');
+      menu.className = 'pr-menu';
+      const addMItem = (label, hint, fn) => {
+        const row = document.createElement('div');
+        row.className = 'pr-menu-item';
+        const l = document.createElement('span');
+        l.textContent = label;
+        row.appendChild(l);
+        if (hint) {
+          const r = document.createElement('span');
+          r.className = 'pr-menu-hint';
+          r.textContent = hint;
+          row.appendChild(r);
+        }
+        row.addEventListener('mouseenter', closeSubmenu);
+        row.addEventListener('click', (e) => { e.stopPropagation(); closeContextMenu(); fn(); });
+        menu.appendChild(row);
+      };
+      const addMSep = () => {
+        const sep = document.createElement('div');
+        sep.className = 'pr-menu-sep';
+        menu.appendChild(sep);
+      };
+
+      // Compact model submenu inside image card right-click menu
+      const mRow = document.createElement('div');
+      mRow.className = 'pr-menu-item';
+      const ml = document.createElement('span');
+      ml.textContent = '切换模型重译';
+      const mr = document.createElement('span');
+      mr.className = 'pr-menu-hint';
+      mr.textContent = `${shortModelLabel(activeModel)} ▸`;
+      mRow.append(ml, mr);
+      const showSub = (e) => {
+        e.stopPropagation();
+        const models = Array.from(new Set([activeModel, settings.model, ...(installedModels || [])])).filter(Boolean);
+        openCompactSubmenu(
+          mRow,
+          models.map((m) => ({
+            label: `${m === activeModel ? '● ' : '○ '}${m}`,
+            title: m,
+            hint: m === activeModel ? '当前' : '',
+            onClick: () => runInPlaceTranslate(m),
+          })),
+          false
+        );
+      };
+      mRow.addEventListener('mouseenter', showSub);
+      mRow.addEventListener('click', showSub);
+      menu.appendChild(mRow);
+
+      addMSep();
+      addMItem(peekOrig ? '显示译后图' : '查看原图', 'Space', () => btnOrig.click());
+      addMItem(splitMode ? '退出并排对照' : '左右并排对照', '', () => btnSplit.click());
+      if (btnOverlay) addMItem(overlayApplied ? '恢复网页原图' : '覆叠到网页原图', '', () => btnOverlay.click());
+      addMSep();
+      addMItem('桌面分层编辑（改字/还原单框）', '↗', () => btnDesktop.click());
+      addMItem('∑ 转为 VLM 公式卡片', '', () => {
+        cardApi.destroy();
+        createFloatingCard({ x, y, imageBase64: origBase64 });
+      });
+      addMSep();
+      addMItem('复制高清译图 PNG', '', () => btnCopy.click());
+      addMItem('保存为 PNG…', '', () => btnSave.click());
+      addMItem('关闭译图浮层', 'Esc', () => cardApi.destroy());
+
+      layer.appendChild(menu);
+      const pos = clampPosition(ev.clientX, ev.clientY, menu);
+      menu.style.left = `${pos.left}px`;
+      menu.style.top = `${pos.top}px`;
+      activeContextMenu = menu;
+    });
+
+    await runInPlaceTranslate(activeModel);
+  }
+
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeContextMenu();
       removeTriggerDot();
+      clearInputPill();
+      hideHoverImgPill();
       const cards = Array.from(openCards);
       if (cards.length > 0) {
         cards[cards.length - 1].destroy();
-      }
-      return;
-    }
-
-    if (e.altKey && !e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 't') {
-      const selText = (window.getSelection()?.toString() || '').trim();
-      const text = selText || findParagraphText(lastHoverElement);
-      if (text) {
-        e.preventDefault();
-        createFloatingCard({ x: lastPointer.x + 12, y: lastPointer.y + 12, sourceText: text });
-      }
-      return;
-    }
-
-    if (e.altKey && !e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
-      const block = findParagraphElement(lastHoverElement);
-      if (block) {
-        e.preventDefault();
-        toggleBilingualOnElement(block);
       }
     }
   });
@@ -1958,7 +3328,7 @@
     return el ? bilingualEngine.extractOriginalText(el) : '';
   }
 
-  // --- In-Page Snip Capture Overlay (Alt+S) ---
+  // --- In-Page Snip Capture Overlay (Alt+S, Tab switches Text <-> In-Place Image) ---
   async function startInPageSnip() {
     removeTriggerDot();
     closeContextMenu();
@@ -1966,16 +3336,35 @@
     const resp = await chrome.runtime.sendMessage({ type: 'CAPTURE_TAB' });
     if (!resp?.ok || !resp.dataUrl) return;
 
+    let snipMode = 'text'; // 'text' | 'image_inplace'
     const backdrop = document.createElement('div');
     backdrop.className = 'snip-backdrop';
-    const hint = document.createElement('div');
-    hint.className = 'snip-hint';
-    hint.textContent = '拖动框选网页任意区域进行本地翻译 · Esc / 右键取消';
+
+    const modeBar = document.createElement('div');
+    modeBar.className = 'snip-mode-bar';
+    const btnModeText = document.createElement('button');
+    btnModeText.className = 'snip-mode-pill active';
+    btnModeText.textContent = '文字/公式浮窗';
+    const btnModeImg = document.createElement('button');
+    btnModeImg.className = 'snip-mode-pill';
+    btnModeImg.textContent = '🖼 图内就地翻译';
+    const modeTip = document.createElement('span');
+    modeTip.className = 'snip-mode-tip';
+    modeTip.textContent = 'Tab 切换 · 右键/Esc 取消';
+    modeBar.append(btnModeText, btnModeImg, modeTip);
+
+    const syncModeUi = () => {
+      btnModeText.classList.toggle('active', snipMode === 'text');
+      btnModeImg.classList.toggle('active', snipMode === 'image_inplace');
+    };
+    btnModeText.addEventListener('mousedown', (ev) => { ev.stopPropagation(); snipMode = 'text'; syncModeUi(); });
+    btnModeImg.addEventListener('mousedown', (ev) => { ev.stopPropagation(); snipMode = 'image_inplace'; syncModeUi(); });
+
     const box = document.createElement('div');
     box.className = 'snip-box';
     box.style.display = 'none';
 
-    backdrop.appendChild(hint);
+    backdrop.appendChild(modeBar);
     backdrop.appendChild(box);
     layer.appendChild(backdrop);
 
@@ -1985,12 +3374,19 @@
 
     const cleanup = () => {
       backdrop.remove();
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
     const onKey = (ev) => {
-      if (ev.key === 'Escape') cleanup();
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        cleanup();
+      } else if (ev.key === 'Tab') {
+        ev.preventDefault();
+        snipMode = snipMode === 'text' ? 'image_inplace' : 'text';
+        syncModeUi();
+      }
     };
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
 
     backdrop.addEventListener('contextmenu', (ev) => {
       ev.preventDefault();
@@ -1998,6 +3394,7 @@
     });
 
     backdrop.addEventListener('mousedown', (ev) => {
+      if (ev.target.closest?.('.snip-mode-bar')) return;
       if (ev.button !== 0) {
         cleanup();
         return;
@@ -2027,6 +3424,7 @@
     backdrop.addEventListener('mouseup', async (ev) => {
       if (!active) return;
       active = false;
+      const chosenMode = snipMode;
       const x = Math.min(sx, ev.clientX);
       const y = Math.min(sy, ev.clientY);
       const w = Math.abs(ev.clientX - sx);
@@ -2050,7 +3448,11 @@
       const ctx = canvas.getContext('2d');
       ctx.drawImage(img, Math.round(x * scaleX), Math.round(y * scaleY), cw, ch, 0, 0, cw, ch);
       const base64 = canvas.toDataURL('image/png').split(',')[1];
-      createFloatingCard({ x, y: y + h + 8, imageBase64: base64 });
+      if (chosenMode === 'image_inplace') {
+        openInPlaceImageOverlay({ origBase64: base64, imgEl: null, x, y });
+      } else {
+        createFloatingCard({ x, y: y + h + 8, imageBase64: base64 });
+      }
     });
   }
 
@@ -2059,12 +3461,54 @@
     if (msg.type === 'SETTINGS_UPDATED' && msg.settings) {
       settings = { ...settings, ...msg.settings };
       renderStyles();
-      if (document.getElementById('scilocaltranslate-bilingual-style')) ensureBilingualStyle();
+      if (document.getElementById('scilocaltranslate-bilingual-style')) ensureBilingualStyle(document);
+      for (const root of bilingualEngine.styledRoots) {
+        try {
+          ensureBilingualStyle(root);
+        } catch {
+          // ignore
+        }
+      }
       sendResponse({ ok: true });
       return;
     }
     if (msg.type === 'CMD_TRANSLATE_SELECTION' && msg.text) {
       createFloatingCard({ x: lastPointer.x + 12, y: lastPointer.y + 12, sourceText: msg.text });
+      sendResponse({ ok: true });
+      return;
+    }
+    if (msg.type === 'CMD_TRANSLATE_INPUT') {
+      translateFocusedInputBox();
+      sendResponse({ ok: true });
+      return;
+    }
+    if (msg.type === 'CMD_TRANSLATE_IMAGE_INPLACE') {
+      (async () => {
+        let imgEl = lastContextImageEl;
+        if ((!imgEl || !imgEl.isConnected) && msg.srcUrl) {
+          imgEl = Array.from(document.images).find(
+            (i) => i.currentSrc === msg.srcUrl || i.src === msg.srcUrl
+          ) || null;
+        }
+        const b64 = await extractImageBase64(imgEl, msg.srcUrl || '');
+        if (!b64) {
+          showInputPill(
+            { left: lastPointer.x, top: lastPointer.y },
+            '未能读取该图片像素，请按 Alt+S 后按 Tab 框选图内翻译',
+            null,
+            null,
+            4000
+          );
+          return;
+        }
+        const rect = imgEl?.getBoundingClientRect?.();
+        openInPlaceImageOverlay({
+          origBase64: b64,
+          imgEl,
+          x: rect ? Math.max(16, rect.left) : lastPointer.x,
+          y: rect ? Math.max(16, rect.top) : lastPointer.y,
+        });
+      })();
       sendResponse({ ok: true });
       return;
     }

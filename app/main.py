@@ -3,13 +3,15 @@ from __future__ import annotations
 import os
 import sys
 import threading
+import webbrowser
 from typing import Dict, List, Optional
 
 from PIL import Image
 from PySide6.QtCore import QObject, QRect, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QGuiApplication, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
+from . import __version__
 from .appearance_dialog import AppearanceDialog
 from .audio_subtitle import AudioSubtitleWindow
 from .benchmark_dialog import BenchmarkDialog
@@ -27,6 +29,7 @@ from .rich_academic import strip_citations
 from .snip_overlay import MultiScreenSnipper
 from .subtitle_tracker import SubtitleOverlayWindow
 from .translator import OllamaTranslator, StreamMetrics
+from .updater import UpdateCheckResult, check_latest_release
 
 
 def make_tray_icon() -> QIcon:
@@ -57,11 +60,13 @@ class WorkerSignals(QObject):
     models_loaded = Signal(list)
     vram_unloaded = Signal(object, int)             # (popup, count)
     external_popup_requested = Signal(str, str, str)  # (text, model, style)
+    external_image_open_requested = Signal(object, str)  # (PIL.Image, model)
     img_layout_ready = Signal(int, object)          # (img_req_id, ImageTranslationResult)
     img_progress = Signal(int, int, int)            # (img_req_id, done, total)
     img_done = Signal(int, object)                  # (img_req_id, ImageTranslationResult)
     img_error = Signal(int, str)                    # (img_req_id, err_msg)
     bridge_render_requested = Signal(object, object, object)  # (result, out_box, evt)
+    update_checked = Signal(object, bool)           # (UpdateCheckResult, silent)
 
 
 class ScreenTranslatorController(QObject):
@@ -87,6 +92,9 @@ class ScreenTranslatorController(QObject):
             on_popup_request=lambda text, model, style: self.signals.external_popup_requested.emit(
                 text, model, style
             ),
+            on_image_open_request=lambda img, model: self.signals.external_image_open_requested.emit(
+                img, model
+            ),
             image_translator=self.image_translator,
             render_image_fn=self._render_image_on_main_thread,
         )
@@ -95,6 +103,7 @@ class ScreenTranslatorController(QObject):
         self.hotkey_filter = WinHotkeyFilter()
 
         self._installed_models: List[str] = []
+        self._hotkey_failures: List[str] = []
         self._popups: List[TranslationPopup] = []
         self._image_windows: List[TranslatedImageWindow] = []
         self._reusable_popup: Optional[TranslationPopup] = None
@@ -161,11 +170,13 @@ class ScreenTranslatorController(QObject):
         self.signals.models_loaded.connect(self._on_models_loaded)
         self.signals.vram_unloaded.connect(self._on_vram_unloaded)
         self.signals.external_popup_requested.connect(self._on_external_popup_requested)
+        self.signals.external_image_open_requested.connect(self._on_external_image_open_requested)
         self.signals.img_layout_ready.connect(self._on_img_layout_ready)
         self.signals.img_progress.connect(self._on_img_progress)
         self.signals.img_done.connect(self._on_img_done)
         self.signals.img_error.connect(self._on_img_error)
         self.signals.bridge_render_requested.connect(self._on_bridge_render_requested)
+        self.signals.update_checked.connect(self._on_update_checked)
 
     def _t(self, key: str, **kwargs) -> str:
         return tr(key, self.config.ui_language, **kwargs)
@@ -176,32 +187,42 @@ class ScreenTranslatorController(QObject):
         self.tray.activated.connect(self._on_tray_activated)
         self.tray.show()
 
+    def _fmt_menu_hk(self, key: str, hk_name: str) -> str:
+        base = self._t(key)
+        hk_val = (self.config.hotkeys.get(hk_name) or "").strip()
+        return f"{base} ({hk_val})" if hk_val else base
+
     def _rebuild_tray_menu(self) -> None:
         self.tray.setToolTip(self._t("tray_tooltip"))
         menu = QMenu()
-        hk = self.config.hotkeys
 
-        act_snip = QAction(self._t("menu_snip_translate", hk=hk["snip_translate"]), menu)
+        if self._hotkey_failures:
+            act_hk_warn = QAction(self._t("menu_hotkey_conflict", n=len(self._hotkey_failures)), menu)
+            act_hk_warn.triggered.connect(self._show_hotkey_conflicts)
+            menu.addAction(act_hk_warn)
+            menu.addSeparator()
+
+        act_snip = QAction(self._fmt_menu_hk("menu_snip_translate", "snip_translate"), menu)
         act_snip.triggered.connect(self.start_snip_translate)
         menu.addAction(act_snip)
 
-        act_img_snip = QAction(self._t("menu_snip_image_trans"), menu)
+        act_img_snip = QAction(self._fmt_menu_hk("menu_snip_image_trans", "snip_image_translate"), menu)
         act_img_snip.triggered.connect(self.start_snip_image_translate)
         menu.addAction(act_img_snip)
 
-        act_audio = QAction(self._t("menu_audio_sub", hk=hk.get("audio_subtitle", "Alt+A")), menu)
+        act_audio = QAction(self._fmt_menu_hk("menu_audio_sub", "audio_subtitle"), menu)
         act_audio.triggered.connect(self.start_audio_subtitle)
         menu.addAction(act_audio)
 
-        act_sub = QAction(self._t("menu_ocr_sub", hk=hk.get("realtime_subtitle", "Alt+R")), menu)
+        act_sub = QAction(self._fmt_menu_hk("menu_ocr_sub", "realtime_subtitle"), menu)
         act_sub.triggered.connect(self.start_realtime_subtitle)
         menu.addAction(act_sub)
 
-        act_ocr = QAction(self._t("menu_snip_ocr", hk=hk["snip_ocr"]), menu)
+        act_ocr = QAction(self._fmt_menu_hk("menu_snip_ocr", "snip_ocr"), menu)
         act_ocr.triggered.connect(self.start_snip_ocr)
         menu.addAction(act_ocr)
 
-        act_clip = QAction(self._t("menu_clip_translate", hk=hk["clipboard_translate"]), menu)
+        act_clip = QAction(self._fmt_menu_hk("menu_clip_translate", "clipboard_translate"), menu)
         act_clip.triggered.connect(self.translate_clipboard)
         menu.addAction(act_clip)
 
@@ -237,7 +258,7 @@ class ScreenTranslatorController(QObject):
         act_app.triggered.connect(self.open_appearance)
         menu.addAction(act_app)
 
-        act_hist = QAction(self._t("menu_history", hk=hk.get("history", "Alt+H")), menu)
+        act_hist = QAction(self._fmt_menu_hk("menu_history", "history"), menu)
         act_hist.triggered.connect(self.open_history)
         menu.addAction(act_hist)
 
@@ -252,6 +273,10 @@ class ScreenTranslatorController(QObject):
         act_free = QAction(self._t("menu_free_vram"), menu)
         act_free.triggered.connect(lambda: self._on_unload_vram(None))
         menu.addAction(act_free)
+
+        act_upd = QAction(self._t("menu_check_update"), menu)
+        act_upd.triggered.connect(lambda: self.check_updates_async(silent=False))
+        menu.addAction(act_upd)
 
         lang_menu = menu.addMenu(self._t("menu_ui_lang"))
         for code, k in (("auto", "lang_auto"), ("zh", "lang_zh"), ("en", "lang_en")):
@@ -410,42 +435,103 @@ class ScreenTranslatorController(QObject):
 
     def _register_hotkeys(self) -> None:
         self.app.installNativeEventFilter(self.hotkey_filter)
-        results = [
-            self.hotkey_filter.register(self.config.hotkeys["snip_translate"], self.start_snip_translate),
-            self.hotkey_filter.register(self.config.hotkeys["snip_ocr"], self.start_snip_ocr),
-            self.hotkey_filter.register(self.config.hotkeys["clipboard_translate"], self.translate_clipboard),
-            self.hotkey_filter.register(
-                self.config.hotkeys.get("realtime_subtitle", "Alt+R"),
-                self.start_realtime_subtitle,
-            ),
-            self.hotkey_filter.register(
-                self.config.hotkeys.get("audio_subtitle", "Alt+A"),
-                self.start_audio_subtitle,
-            ),
-            self.hotkey_filter.register(
-                self.config.hotkeys.get("history", "Alt+H"),
-                self.open_history,
-            ),
+        bindings = [
+            ("snip_translate", self.start_snip_translate),
+            ("clipboard_translate", self.translate_clipboard),
+            ("snip_ocr", self.start_snip_ocr),
+            ("realtime_subtitle", self.start_realtime_subtitle),
+            ("audio_subtitle", self.start_audio_subtitle),
+            ("history", self.open_history),
+            ("snip_image_translate", self.start_snip_image_translate),
         ]
-        img_hk = (self.config.hotkeys.get("snip_image_translate") or "").strip()
-        if img_hk:
-            results.append(self.hotkey_filter.register(img_hk, self.start_snip_image_translate))
-        failed = [msg for ok, msg in results if not ok]
-        if failed:
-            self.tray.showMessage(self._t("hotkey_warn_title"), "\n".join(failed), QSystemTrayIcon.MessageIcon.Warning, 4000)
+        results = []
+        active_labels = []
+        for hk_key, cb in bindings:
+            shortcut = (self.config.hotkeys.get(hk_key) or "").strip()
+            if not shortcut:
+                continue
+            ok, msg = self.hotkey_filter.register(shortcut, cb)
+            results.append((ok, msg))
+            if ok:
+                active_labels.append(shortcut)
+        self._hotkey_failures = [msg for ok, msg in results if not ok]
+        if self._hotkey_failures:
+            self._rebuild_tray_menu()
+            self.tray.showMessage(
+                self._t("hotkey_warn_title"),
+                "\n".join(self._hotkey_failures),
+                QSystemTrayIcon.MessageIcon.Warning,
+                4000,
+            )
         else:
-            hk = self.config.hotkeys
+            summary = " · ".join(active_labels) if active_labels else "Tray Menu"
             self.tray.showMessage(
                 self._t("ready_title"),
-                self._t(
-                    "ready_body",
-                    q=hk["snip_translate"],
-                    a=hk.get("audio_subtitle", "Alt+A"),
-                    r=hk.get("realtime_subtitle", "Alt+R"),
-                ),
+                self._t("ready_body", summary=summary),
                 QSystemTrayIcon.MessageIcon.Information,
                 3000,
             )
+
+    def _show_hotkey_conflicts(self) -> None:
+        if not self._hotkey_failures:
+            return
+        body = self._t("hotkey_conflict_dialog_body", items="\n".join(f"• {x}" for x in self._hotkey_failures))
+        box = QMessageBox()
+        box.setWindowTitle(self._t("hotkey_conflict_dialog_title"))
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setText(body)
+        btn_cfg = box.addButton(self._t("menu_open_config"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Close)
+        box.exec()
+        if box.clickedButton() is btn_cfg:
+            self.open_config_file()
+
+    def check_updates_async(self, silent: bool = False) -> None:
+        if not silent:
+            self.tray.showMessage(
+                "SciLocalTranslate",
+                self._t("update_checking"),
+                QSystemTrayIcon.MessageIcon.Information,
+                1800,
+            )
+
+        def job():
+            res = check_latest_release(__version__)
+            self.signals.update_checked.emit(res, silent)
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def _on_update_checked(self, res: UpdateCheckResult, silent: bool) -> None:
+        if not res.ok:
+            if not silent:
+                QMessageBox.warning(
+                    None,
+                    self._t("update_err_title"),
+                    self._t("update_err_body", err=res.error),
+                )
+            return
+        if not res.has_update:
+            if not silent:
+                QMessageBox.information(
+                    None,
+                    self._t("update_latest_title"),
+                    self._t("update_latest_body", cur=res.current_version or __version__),
+                )
+            return
+        ans = QMessageBox.question(
+            None,
+            self._t("update_avail_title", latest=res.latest_version),
+            self._t(
+                "update_avail_body",
+                cur=res.current_version or __version__,
+                latest=res.latest_version,
+                notes=res.notes,
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if ans == QMessageBox.StandardButton.Yes and res.release_url:
+            webbrowser.open(res.release_url)
 
     def _background_init(self) -> None:
         try:
@@ -454,6 +540,8 @@ class ScreenTranslatorController(QObject):
             pass
         models = self.translator.list_models()
         self.signals.models_loaded.emit(models)
+        if getattr(self.config, "check_updates_on_startup", False):
+            self.check_updates_async(silent=True)
 
     def _refresh_models_async(self) -> None:
         def job():
@@ -712,7 +800,16 @@ class ScreenTranslatorController(QObject):
         popup.hide()
         self._launch_image_translation(img, anchor_rect=anchor)
 
-    def _launch_image_translation(self, image: Image.Image, anchor_rect: Optional[QRect] = None) -> None:
+    def _on_external_image_open_requested(self, image: Image.Image, model: str) -> None:
+        if isinstance(image, Image.Image):
+            self._launch_image_translation(image, anchor_rect=None, model_override=model)
+
+    def _launch_image_translation(
+        self,
+        image: Image.Image,
+        anchor_rect: Optional[QRect] = None,
+        model_override: str = "",
+    ) -> None:
         win = TranslatedImageWindow(
             image=image,
             config=self.config,
@@ -732,9 +829,10 @@ class ScreenTranslatorController(QObject):
         win.set_progress(self._t("img_status_ocr"))
 
         req_id = self._alloc_img_request(win)
+        target_model = (model_override or "").strip() or self.config.default_model
         threading.Thread(
             target=self._run_full_image_translate,
-            args=(req_id, image, self.config.default_model),
+            args=(req_id, image, target_model),
             daemon=True,
         ).start()
 
@@ -1018,6 +1116,7 @@ class ScreenTranslatorController(QObject):
                 glossary=self.config.glossary,
                 translation_style=self.config.translation_style,
                 custom_styles=self.config.custom_styles,
+                enable_repetition_guard=getattr(self.config, "enable_repetition_guard", True),
             ):
                 if self._is_stale(req_id):
                     return
@@ -1044,6 +1143,7 @@ class ScreenTranslatorController(QObject):
                 keep_alive=self.config.keep_alive,
                 should_cancel=lambda: self._is_stale(req_id),
                 extract_latex_only=extract_latex_only,
+                enable_repetition_guard=getattr(self.config, "enable_repetition_guard", True),
             ):
                 if self._is_stale(req_id):
                     return
@@ -1085,6 +1185,8 @@ class ScreenTranslatorController(QObject):
         if popup is None:
             return
         model_used = self.config.default_model
+        if metrics.aborted_repetition and metrics.clean_text:
+            popup.set_translation_text(metrics.clean_text)
         popup.finalize_translation(model_used)
         txt = popup.translation_text.strip()
         if txt:
@@ -1109,6 +1211,9 @@ class ScreenTranslatorController(QObject):
             parts.append(f"{tps:.0f} tok/s")
         mode_tag = self._t("mode_cpu") if self.config.cpu_only else self._t("mode_gpu")
         parts.append(mode_tag)
+        if metrics.aborted_repetition:
+            parts.append(self._t("rep_guard_tag"))
+            popup.show_toast(self._t("rep_guard_toast"), 2800)
         popup.set_status(" · ".join(parts))
 
     def _on_worker_error(self, req_id: int, err: str) -> None:

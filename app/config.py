@@ -171,14 +171,16 @@ class AppConfig:
     asr_models_dir: str = ""                     # Optional custom local faster-whisper cache directory
     keep_alive: str = "10m"
     auto_copy_translation: bool = False
+    enable_repetition_guard: bool = True
+    check_updates_on_startup: bool = False
     hotkeys: Dict[str, str] = field(
         default_factory=lambda: {
             "snip_translate": "Alt+Q",
-            "snip_ocr": "Alt+W",
             "clipboard_translate": "Alt+E",
-            "realtime_subtitle": "Alt+R",
-            "audio_subtitle": "Alt+A",
-            "history": "Alt+H",
+            "snip_ocr": "",
+            "realtime_subtitle": "",
+            "audio_subtitle": "",
+            "history": "",
             "snip_image_translate": "",
         }
     )

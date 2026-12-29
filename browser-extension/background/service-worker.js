@@ -172,6 +172,218 @@ function buildOptions(style, cpuOnly) {
   return options;
 }
 
+// Source-aware streaming repetition loop breaker (mirrors Desktop app/stream_guard.py)
+function createRepetitionGuard(sourceText) {
+  const src = String(sourceText || '');
+  const normLine = (s) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+  let srcMaxConsecLines = 0;
+  const srcLineCounts = new Map();
+  let prevL = '';
+  let curL = 0;
+  for (const raw of src.split(/\r?\n/)) {
+    const nl = normLine(raw);
+    if (!nl) continue;
+    srcLineCounts.set(nl, (srcLineCounts.get(nl) || 0) + 1);
+    if (nl === prevL) curL += 1;
+    else { prevL = nl; curL = 1; }
+    if (curL > srcMaxConsecLines) srcMaxConsecLines = curL;
+  }
+  const lowSrc = src.toLowerCase();
+  const countSrcUnit = (unit) => {
+    const core = unit.trim().toLowerCase();
+    if (core.length < 4 || !lowSrc.includes(core)) return 0;
+    let best = 0;
+    let idx = 0;
+    while ((idx = lowSrc.indexOf(core, idx)) !== -1) {
+      let c = 1;
+      let pos = idx + core.length;
+      while (pos < lowSrc.length) {
+        while (pos < lowSrc.length && /\s/.test(lowSrc[pos])) pos++;
+        if (lowSrc.startsWith(core, pos)) { c++; pos += core.length; }
+        else break;
+      }
+      if (c > best) best = c;
+      idx += core.length;
+    }
+    return best;
+  };
+
+  let buf = '';
+  let triggered = false;
+  let reason = '';
+  let cleanText = '';
+  const trip = (r, clean) => {
+    triggered = true;
+    reason = r;
+    cleanText = clean.replace(/\s+$/, '');
+    return { triggered: true, reason, cleanText };
+  };
+
+  return {
+    feed(chunk) {
+      if (triggered) return { triggered: true, reason, cleanText };
+      if (!chunk) return { triggered: false, reason: '', cleanText: buf };
+      buf += chunk;
+      if (buf.length < 24) return { triggered: false, reason: '', cleanText: buf };
+
+      const tailShort = buf.slice(-256);
+      const sn = tailShort.length;
+      for (let u = 1; u <= 4; u++) {
+        if (sn < u * 18) continue;
+        const unit = tailShort.slice(sn - u);
+        if (!unit.trim()) continue;
+        let cnt = 1;
+        let pos = sn - u;
+        while (pos - u >= 0 && tailShort.slice(pos - u, pos) === unit) { cnt++; pos -= u; }
+        if (cnt >= 18) return trip(`short-flood(x${cnt})`, buf.slice(0, buf.length - (cnt - 1) * u));
+      }
+
+      if (buf.includes('\n')) {
+        const lines = buf.split(/\r?\n/);
+        const nonEmpty = [];
+        for (let i = 0; i < lines.length; i++) {
+          const nl = normLine(lines[i]);
+          if (nl) nonEmpty.push([i, nl]);
+        }
+        if (nonEmpty.length >= 4) {
+          const lastNorm = nonEmpty[nonEmpty.length - 1][1];
+          if (lastNorm.length >= 4) {
+            let cnt = 1;
+            let firstIdx = nonEmpty[nonEmpty.length - 1][0];
+            for (let k = nonEmpty.length - 2; k >= 0; k--) {
+              if (nonEmpty[k][1] === lastNorm) { cnt++; firstIdx = nonEmpty[k][0]; }
+              else break;
+            }
+            const allowed = Math.max(srcMaxConsecLines, srcLineCounts.get(lastNorm) || 0);
+            if (cnt >= Math.max(4, allowed + 2)) {
+              return trip(`dup-lines(x${cnt})`, lines.slice(0, firstIdx + 1).join('\n'));
+            }
+          }
+        }
+      }
+
+      const tail = buf.slice(-480);
+      const tn = tail.length;
+      const maxL = Math.min(96, Math.floor(tn / 4));
+      for (let L = 6; L <= maxL; L++) {
+        const unit = tail.slice(tn - L);
+        if (unit.replace(/[\s,.;:!?，。；：！？\-–—_]+/g, '').length < 3) continue;
+        let cnt = 1;
+        let pos = tn - L;
+        while (pos - L >= 0 && tail.slice(pos - L, pos) === unit) { cnt++; pos -= L; }
+        if (cnt >= 4) {
+          const srcReps = countSrcUnit(unit);
+          if (cnt >= Math.max(4, srcReps + 2)) {
+            return trip(`phrase-cycle(len=${L}x${cnt})`, buf.slice(0, buf.length - (cnt - 1) * L));
+          }
+        }
+      }
+      return { triggered: false, reason: '', cleanText: buf };
+    },
+  };
+}
+
+// Persistent LRU translation cache (max 300 entries in chrome.storage.local)
+const CACHE_STORAGE_KEY = 'slt_trans_cache_v1';
+const CACHE_MAX_ENTRIES = 300;
+let _memCache = null;
+
+async function _loadCache() {
+  if (_memCache) return _memCache;
+  try {
+    const res = await chrome.storage.local.get(CACHE_STORAGE_KEY);
+    const arr = Array.isArray(res[CACHE_STORAGE_KEY]) ? res[CACHE_STORAGE_KEY] : [];
+    _memCache = new Map(arr);
+  } catch {
+    _memCache = new Map();
+  }
+  return _memCache;
+}
+
+async function _persistCache() {
+  if (!_memCache) return;
+  try {
+    await chrome.storage.local.set({ [CACHE_STORAGE_KEY]: Array.from(_memCache.entries()) });
+  } catch {
+    // ignore quota errors
+  }
+}
+
+async function cacheGet(key) {
+  const m = await _loadCache();
+  if (!m.has(key)) return null;
+  const val = m.get(key);
+  m.delete(key);
+  m.set(key, val);
+  return val;
+}
+
+async function cacheSet(key, val) {
+  if (!key || !val) return;
+  const m = await _loadCache();
+  if (m.has(key)) m.delete(key);
+  m.set(key, val);
+  while (m.size > CACHE_MAX_ENTRIES) {
+    const oldest = m.keys().next().value;
+    m.delete(oldest);
+  }
+  await _persistCache();
+}
+
+async function cacheClear() {
+  _memCache = new Map();
+  try {
+    await chrome.storage.local.remove(CACHE_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+async function callBridgeImageTranslate(bridgeUrl, imageBase64, model, targetLang) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 90000);
+  try {
+    const resp = await fetch(`${bridgeUrl.replace(/\/$/, '')}/image_translate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        image_base64: imageBase64,
+        model: model || 'auto',
+        target_lang: targetLang || 'auto',
+      }),
+      signal: ctrl.signal,
+    });
+    if (!resp.ok) {
+      const txt = await resp.text().catch(() => '');
+      return { ok: false, error: `Bridge HTTP ${resp.status}: ${txt.slice(0, 140)}` };
+    }
+    return await resp.json();
+  } catch (err) {
+    return { ok: false, bridgeOffline: true, error: err?.message || 'Local bridge offline' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function callBridgeImageOpen(bridgeUrl, imageBase64, model) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    const resp = await fetch(`${bridgeUrl.replace(/\/$/, '')}/image_open`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image_base64: imageBase64, model: model || '' }),
+      signal: ctrl.signal,
+    });
+    if (!resp.ok) return { ok: false, error: `HTTP ${resp.status}` };
+    return await resp.json();
+  } catch (err) {
+    return { ok: false, bridgeOffline: true, error: err?.message || 'Local bridge offline' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchOllamaModels(ollamaUrl) {
   try {
     const resp = await fetch(`${ollamaUrl.replace(/\/$/, '')}/api/tags`);
@@ -233,10 +445,13 @@ async function unloadOllamaVram(ollamaUrl) {
   return running.length;
 }
 
-async function streamOllamaChat(ollamaUrl, payload, onChunk, signal) {
+async function streamOllamaChat(ollamaUrl, payload, onChunk, signal, sourceText = '') {
   const t0 = performance.now();
   let ttftMs = 0;
   let tokens = 0;
+  const guard = createRepetitionGuard(sourceText);
+  let abortedRepetition = false;
+  let cleanText = '';
 
   const resp = await fetch(`${ollamaUrl.replace(/\/$/, '')}/api/chat`, {
     method: 'POST',
@@ -257,7 +472,7 @@ async function streamOllamaChat(ollamaUrl, payload, onChunk, signal) {
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
 
-  while (true) {
+  outer: while (true) {
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
@@ -270,6 +485,17 @@ async function streamOllamaChat(ollamaUrl, payload, onChunk, signal) {
       if (content) {
         if (!ttftMs) ttftMs = performance.now() - t0;
         tokens += 1;
+        const gres = guard.feed(content);
+        if (gres.triggered) {
+          abortedRepetition = true;
+          cleanText = gres.cleanText;
+          try {
+            await reader.cancel();
+          } catch {
+            // ignore
+          }
+          break outer;
+        }
         onChunk(content);
       }
       if (obj.done && typeof obj.eval_count === 'number' && obj.eval_count > 0) {
@@ -282,6 +508,8 @@ async function streamOllamaChat(ollamaUrl, payload, onChunk, signal) {
     ttftMs: Math.round(ttftMs),
     totalMs: Math.round(performance.now() - t0),
     tokens,
+    abortedRepetition,
+    cleanText,
   };
 }
 
@@ -331,7 +559,8 @@ chrome.runtime.onConnect.addListener((port) => {
             settings.ollamaUrl,
             payload,
             (chunk) => safePost({ type: 'CHUNK', chunk }),
-            controller.signal
+            controller.signal,
+            effText
           );
           safePost({ type: 'DONE', metrics, model: modelId, cpuOnly });
           return;
@@ -364,7 +593,8 @@ chrome.runtime.onConnect.addListener((port) => {
                 settings.ollamaUrl,
                 payload,
                 (chunk) => safePost({ type: 'CHUNK', chunk }),
-                controller.signal
+                controller.signal,
+                effOcr
               );
               safePost({ type: 'DONE', metrics, ocrMs, model: modelId, cpuOnly });
               return;
@@ -485,6 +715,98 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return;
       }
 
+      if (message.type === 'CACHE_GET') {
+        const value = await cacheGet(message.key);
+        sendResponse({ ok: true, value });
+        return;
+      }
+
+      if (message.type === 'CACHE_SET') {
+        await cacheSet(message.key, message.value);
+        sendResponse({ ok: true });
+        return;
+      }
+
+      if (message.type === 'CACHE_CLEAR') {
+        await cacheClear();
+        sendResponse({ ok: true });
+        return;
+      }
+
+      if (message.type === 'TRANSLATE_IMAGE_INPLACE') {
+        const res = await callBridgeImageTranslate(
+          settings.bridgeUrl,
+          message.imageBase64,
+          message.model || settings.model,
+          message.targetLang || settings.targetLang
+        );
+        sendResponse(res);
+        return;
+      }
+
+      if (message.type === 'OPEN_IMAGE_IN_DESKTOP') {
+        const res = await callBridgeImageOpen(
+          settings.bridgeUrl,
+          message.imageBase64,
+          message.model || settings.model
+        );
+        sendResponse(res);
+        return;
+      }
+
+      if (message.type === 'FETCH_IMAGE_BASE64') {
+        try {
+          const r = await fetch(message.url);
+          if (!r.ok) {
+            sendResponse({ ok: false, error: `HTTP ${r.status}` });
+            return;
+          }
+          const buf = await r.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          let bin = '';
+          const step = 0x8000;
+          for (let i = 0; i < bytes.length; i += step) {
+            bin += String.fromCharCode(...bytes.subarray(i, i + step));
+          }
+          sendResponse({ ok: true, base64: btoa(bin) });
+        } catch (err) {
+          sendResponse({ ok: false, error: err?.message || 'fetch failed' });
+        }
+        return;
+      }
+
+      if (message.type === 'TRANSLATE_INPUT_ONCE') {
+        const raw = String(message.text || '').trim();
+        if (!raw) {
+          sendResponse({ ok: false, error: 'empty text' });
+          return;
+        }
+        const modelId = message.model || settings.model;
+        const targetLang = message.targetLang || settings.targetLang || 'auto';
+        const { style, messages } = buildMessages(raw, modelId, targetLang, settings.translationStyle || 'default');
+        const payload = {
+          model: modelId,
+          messages,
+          stream: true,
+          keep_alive: settings.keepAlive,
+          options: buildOptions(style, settings.cpuOnly),
+        };
+        if (style === 'llm') payload.think = false;
+        let out = '';
+        const metrics = await streamOllamaChat(
+          settings.ollamaUrl,
+          payload,
+          (c) => {
+            out += c;
+          },
+          undefined,
+          raw
+        );
+        const finalText = (metrics.abortedRepetition && metrics.cleanText ? metrics.cleanText : out).trim();
+        sendResponse({ ok: true, text: finalText, metrics, model: modelId });
+        return;
+      }
+
       sendResponse({ ok: false, error: 'Unknown message type' });
     } catch (err) {
       sendResponse({ ok: false, error: err.message || String(err) });
@@ -500,6 +822,16 @@ async function setupContextMenus() {
     id: 'local-translate-selection',
     title: '本地翻译选中文本',
     contexts: ['selection'],
+  });
+  chrome.contextMenus.create({
+    id: 'local-translate-input',
+    title: '本地翻译输入框内容',
+    contexts: ['editable'],
+  });
+  chrome.contextMenus.create({
+    id: 'local-translate-image-inplace',
+    title: '🖼 图内就地翻译（保留原图版面）',
+    contexts: ['image'],
   });
   chrome.contextMenus.create({
     id: 'local-translate-snip',
@@ -525,6 +857,13 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
         type: 'CMD_TRANSLATE_SELECTION',
         text: info.selectionText,
       });
+    } else if (info.menuItemId === 'local-translate-input') {
+      await chrome.tabs.sendMessage(tab.id, { type: 'CMD_TRANSLATE_INPUT' });
+    } else if (info.menuItemId === 'local-translate-image-inplace') {
+      await chrome.tabs.sendMessage(tab.id, {
+        type: 'CMD_TRANSLATE_IMAGE_INPLACE',
+        srcUrl: info.srcUrl || '',
+      });
     } else if (info.menuItemId === 'local-translate-snip') {
       await chrome.tabs.sendMessage(tab.id, { type: 'CMD_START_SNIP' });
     } else if (info.menuItemId === 'local-translate-bilingual') {
@@ -543,6 +882,8 @@ chrome.commands.onCommand.addListener(async (command) => {
       await chrome.tabs.sendMessage(tab.id, { type: 'CMD_START_SNIP' });
     } else if (command === 'bilingual-page') {
       await chrome.tabs.sendMessage(tab.id, { type: 'CMD_TOGGLE_BILINGUAL_PAGE' });
+    } else if (command === 'translate-input') {
+      await chrome.tabs.sendMessage(tab.id, { type: 'CMD_TRANSLATE_INPUT' });
     }
   } catch (err) {
     console.warn('Command delivery skipped on restricted page:', err.message);

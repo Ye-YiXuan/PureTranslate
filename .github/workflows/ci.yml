@@ -35,6 +35,10 @@ jobs:
         run: |
           python -m compileall -q app scripts benchmark.py warmup_models.py test_pipeline.py
 
+      - name: Run offline unit self-check (RepetitionGuard, Citations, LaTeX, Updater)
+        run: |
+          python scripts/self_check.py --unit
+
       - name: Check JavaScript syntax (Browser Extension & Zotero Plugin)
         run: |
           node --check browser-extension/background/service-worker.js

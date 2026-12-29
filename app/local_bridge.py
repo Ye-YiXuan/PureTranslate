@@ -189,6 +189,7 @@ class LocalOCRBridgeServer:
         translator: Optional[OllamaTranslator] = None,
         history: Optional[HistoryStore] = None,
         on_popup_request: Optional[Callable[[str, str, str], None]] = None,
+        on_image_open_request: Optional[Callable[[Image.Image, str], None]] = None,
         image_translator: Optional[InPlaceImageTranslator] = None,
         render_image_fn: Optional[Callable[[ImageTranslationResult], Image.Image]] = None,
     ) -> None:
@@ -199,6 +200,7 @@ class LocalOCRBridgeServer:
         self.translator = translator
         self.history = history
         self.on_popup_request = on_popup_request
+        self.on_image_open_request = on_image_open_request
         self.image_translator = image_translator or (
             InPlaceImageTranslator(ocr_engine, translator) if translator is not None else None
         )
@@ -252,6 +254,7 @@ class LocalOCRBridgeServer:
                             "version": __version__,
                             "openai_gateway": bridge.translator is not None,
                             "image_translate": bridge.image_translator is not None,
+                            "image_open": bridge.on_image_open_request is not None,
                         },
                     )
                     return
@@ -291,6 +294,9 @@ class LocalOCRBridgeServer:
                     return
                 if path == "/image_translate":
                     self._handle_image_translate()
+                    return
+                if path == "/image_open":
+                    self._handle_image_open()
                     return
                 if path == "/popup":
                     self._handle_popup()
@@ -373,6 +379,8 @@ class LocalOCRBridgeServer:
                     buf = io.BytesIO()
                     rendered.save(buf, format="PNG")
                     out_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+                    active_blocks = res.active_blocks()
+                    skipped_count = max(0, len(res.blocks) - len(active_blocks))
                     self._send_json(
                         200,
                         {
@@ -380,11 +388,32 @@ class LocalOCRBridgeServer:
                             "image_base64": out_b64,
                             "model": res.model_id,
                             "blocks": res.to_metadata_list(),
+                            "translated_count": len(active_blocks),
+                            "skipped_count": skipped_count,
                             "ocr_ms": round(res.ocr_ms, 1),
                             "inpaint_ms": round(res.inpaint_ms, 1),
                             "translate_ms": round(res.translate_ms, 1),
                         },
                     )
+                except Exception as e:
+                    self._send_json(500, {"ok": False, "error": str(e)})
+
+            def _handle_image_open(self) -> None:
+                if bridge.on_image_open_request is None:
+                    self._send_json(503, {"ok": False, "error": "desktop image window handler unavailable"})
+                    return
+                try:
+                    body = self._read_json_body()
+                    b64 = str(body.get("image_base64") or "")
+                    if "," in b64:
+                        b64 = b64.split(",", 1)[1]
+                    if not b64:
+                        self._send_json(400, {"ok": False, "error": "missing image_base64"})
+                        return
+                    img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB")
+                    model = str(body.get("model") or "").strip()
+                    bridge.on_image_open_request(img, model)
+                    self._send_json(200, {"ok": True})
                 except Exception as e:
                     self._send_json(500, {"ok": False, "error": str(e)})
 
@@ -421,6 +450,9 @@ class LocalOCRBridgeServer:
                     try:
                         chunks: List[str] = []
                         completion_tokens = 0
+                        finish_reason = "stop"
+                        rep_clean = ""
+                        rep_guard = getattr(bridge.config, "enable_repetition_guard", True) if bridge.config else True
                         for chunk, metrics in bridge.translator.translate_stream(
                             text=source_text,
                             model_id=model_id,
@@ -430,12 +462,16 @@ class LocalOCRBridgeServer:
                             glossary=glossary,
                             translation_style=style_key,
                             custom_styles=custom_styles,
+                            enable_repetition_guard=rep_guard,
                         ):
                             if chunk:
                                 chunks.append(chunk)
                             if metrics is not None:
                                 completion_tokens = metrics.tokens
-                        out_text = "".join(chunks).strip()
+                                if metrics.aborted_repetition:
+                                    finish_reason = "length"
+                                    rep_clean = metrics.clean_text
+                        out_text = (rep_clean or "".join(chunks)).strip()
                         if bridge.history is not None and out_text:
                             record_style = style_key if not style_key.startswith("__") else (
                                 bridge.config.translation_style if bridge.config else "default"
@@ -458,7 +494,7 @@ class LocalOCRBridgeServer:
                                     {
                                         "index": 0,
                                         "message": {"role": "assistant", "content": out_text},
-                                        "finish_reason": "stop",
+                                        "finish_reason": finish_reason,
                                     }
                                ],
                                 "usage": {
@@ -494,6 +530,9 @@ class LocalOCRBridgeServer:
                     self.wfile.write(f"data: {json.dumps(first_evt, ensure_ascii=False)}\n\n".encode("utf-8"))
                     self.wfile.flush()
 
+                    rep_guard = getattr(bridge.config, "enable_repetition_guard", True) if bridge.config else True
+                    stream_finish_reason = "stop"
+                    rep_clean_sse = ""
                     for chunk, _metrics in bridge.translator.translate_stream(
                         text=source_text,
                         model_id=model_id,
@@ -503,6 +542,7 @@ class LocalOCRBridgeServer:
                         glossary=glossary,
                         translation_style=style_key,
                         custom_styles=custom_styles,
+                        enable_repetition_guard=rep_guard,
                     ):
                         if chunk:
                             acc.append(chunk)
@@ -515,19 +555,22 @@ class LocalOCRBridgeServer:
                             }
                             self.wfile.write(f"data: {json.dumps(evt, ensure_ascii=False)}\n\n".encode("utf-8"))
                             self.wfile.flush()
+                        if _metrics is not None and _metrics.aborted_repetition:
+                            stream_finish_reason = "length"
+                            rep_clean_sse = _metrics.clean_text
 
                     end_evt = {
                         "id": comp_id,
                         "object": "chat.completion.chunk",
                         "created": created,
                         "model": model_id,
-                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": stream_finish_reason}],
                     }
                     self.wfile.write(f"data: {json.dumps(end_evt, ensure_ascii=False)}\n\n".encode("utf-8"))
                     self.wfile.write(b"data: [DONE]\n\n")
                     self.wfile.flush()
 
-                    out_text = "".join(acc).strip()
+                    out_text = (rep_clean_sse or "".join(acc)).strip()
                     if bridge.history is not None and out_text:
                         record_style = style_key if not style_key.startswith("__") else (
                             bridge.config.translation_style if bridge.config else "default"
